@@ -1,0 +1,13 @@
+name: Something is wrong
+description: The game stopped, looked wrong, or a roll didn't check out
+body:
+  - type: textarea
+    id: what
+    attributes: { label: What happened? }
+    validations: { required: true }
+  - type: input
+    id: devices
+    attributes: { label: Which phones or computers, and which browsers?, placeholder: iPhone with Safari, Windows with Chrome }
+  - type: dropdown
+    id: how
+    attributes: { label: How were you playing?, options: [With friends by link, On one phone, Vs computer] }
