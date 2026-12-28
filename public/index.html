@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fair Ludo: play Ludo online with friends, no ads</title>
+<meta name="description" content="Send a link and play Ludo with friends on any phone. Free, with no ads, no account and dice every player can check. Also on one phone or against the computer.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0c0c0d" media="(prefers-color-scheme: dark)">
+<meta property="og:title" content="Come and play Ludo">
+<meta property="og:description" content="Open the link and pick your name. No ads, no account, and dice you can check.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/app.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body class="home">
+<header>
+  <a class="name" href="/" id="home"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="8" cy="8" r="1.500"/><circle cx="16" cy="8" r="1.500"/><circle cx="8" cy="12" r="1.500"/><circle cx="16" cy="12" r="1.500"/><circle cx="8" cy="16" r="1.500"/><circle cx="16" cy="16" r="1.500"/></svg>Fair Ludo</a>
+  <nav><button type="button" id="sound" aria-pressed="true">Sound on</button><button type="button" id="rules">Rules</button></nav>
+</header>
+<main>
+  <section id="side"><noscript>Fair Ludo needs JavaScript. Please turn it on.</noscript></section>
+  <section id="table" aria-label="Ludo board"><div id="board"></div></section>
+  <section id="play" hidden>
+    <button type="button" id="die" aria-label="Roll the dice"><span class="cube" aria-hidden="true"></span></button>
+    <div class="say"><p id="turn" role="status"></p><p id="hint"></p><div id="clock" hidden><i></i></div></div>
+    <button type="button" id="proof" class="quiet"></button>
+  </section>
+</main>
+<dialog id="box" aria-labelledby="boxtitle"></dialog>
+</body>
+</html>

@@ -1,0 +1,1 @@
+{ "name": "Fair Ludo", "short_name": "Fair Ludo", "description": "Ludo with friends, with dice every player can check.", "start_url": "/", "display": "standalone", "background_color": "#ffffff", "theme_color": "#ffffff", "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }] }

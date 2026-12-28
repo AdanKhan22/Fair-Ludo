@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "fair-ludo",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["enable_request_signal"], // so a phone that drops off is noticed
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "public", "not_found_handling": "404-page", "run_worker_first": ["/api/*"] },
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  // Many phones can share one address on mobile networks, so keep these generous.
+  "ratelimits": [
+    { "name": "CALLS", "namespace_id": "4811", "simple": { "limit": 300, "period": 60 } },
+    { "name": "SAYS", "namespace_id": "4812", "simple": { "limit": 3000, "period": 60 } }
+  ]
+}
