@@ -1,6 +1,6 @@
 # Fair Ludo
 
-**Play Ludo with friends by sending a link, with dice every player can check.** Free, with no ads, no account and nothing to install. It also works on one phone, or against the computer without internet.
+**[Play it here](https://fair-ludo.opensprint.workers.dev).** **Play Ludo with friends by sending a link, with dice every player can check.** Free, with no ads, no account and nothing to install. It also works on one phone, or against the computer without internet.
 
 ![A Fair Ludo game: a see-through green dice, whose turn it is, and the board](docs/fair-ludo.jpg)
 
