@@ -103,3 +103,27 @@ body.game #side { display: none; } @media (max-width: 55.99rem) { body.game #tab
 @media (max-width: 55.99rem) { body.home #table { order: 2; } body.lobby #table { display: none; } }
 @media (max-height: 30rem) and (min-width: 34rem) { header { padding-bottom: 0; } body.game main { grid-template-columns: 1fr auto; align-items: center; gap: 1rem 1.5rem; min-height: 0; padding: 0 1rem .5rem; } body.game #table { order: 2; position: static; width: auto; } body.game #left { align-self: start; max-height: calc(100dvh - 4.5rem); overflow-y: auto; } body.game #board { width: calc(100dvh - 4.5rem); min-width: 0; } body.game #play { grid-template-columns: 1fr; gap: .5rem; justify-items: start; } body.game #die { width: 5.5rem; height: 5.5rem; border-radius: 22px; } body.game .cube { scale: 1; } body.game #turn { font-size: 1.4rem; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition-duration: .01ms !important; animation: none !important; } }
+
+/* The Blood Moon. The page's own colours change, so everything on it follows, the kill cam too. */
+@property --bg { syntax: '<color>'; inherits: true; initial-value: #888; }
+@property --lift { syntax: '<color>'; inherits: true; initial-value: #888; }
+@property --soft { syntax: '<color>'; inherits: true; initial-value: #888; }
+@property --text { syntax: '<color>'; inherits: true; initial-value: #888; }
+@property --mute { syntax: '<color>'; inherits: true; initial-value: #888; }
+@property --line { syntax: '<color>'; inherits: true; initial-value: #888; }
+@property --edge { syntax: '<color>'; inherits: true; initial-value: #888; }
+@property --cell { syntax: '<color>'; inherits: true; initial-value: #888; }
+@property --c0 { syntax: '<color>'; inherits: true; initial-value: #888; }
+@property --c1 { syntax: '<color>'; inherits: true; initial-value: #888; }
+@property --c2 { syntax: '<color>'; inherits: true; initial-value: #888; }
+@property --c3 { syntax: '<color>'; inherits: true; initial-value: #888; }
+:root[data-sky] { transition: --bg 1.5s ease-in-out, --lift 1.5s ease-in-out, --soft 1.5s ease-in-out, --text 1.5s ease-in-out, --mute 1.5s ease-in-out, --line 1.5s ease-in-out, --edge 1.5s ease-in-out, --cell 1.5s ease-in-out, --c0 1.5s ease-in-out, --c1 1.5s ease-in-out, --c2 1.5s ease-in-out, --c3 1.5s ease-in-out; }
+:root[data-sky='rising'] { --bg: #e6dcd8; --lift: #f1e9e6; --soft: #dccfcb; --mute: #5d4a48; --line: #cfc0bb; --cell: #d3c5c0; }
+@media (prefers-color-scheme: dark) { :root[data-sky='rising'] { --bg: #120808; --lift: #1c0f0f; --soft: #261414; --mute: #b09a97; --line: #33201f; --cell: #2c1c1b; } }
+:root[data-sky='red'] { color-scheme: dark; --bg: #190607; --lift: #260b0c; --soft: #331011; --text: #fdebe7; --mute: #d3a59e; --line: #43191a; --edge: #7a3331; --cell: #431617; --c0: #d42a30; --c1: #14824a; --c2: #d99d18; --c3: #3566e0; }
+#table { position: relative; isolation: isolate; }
+#moon { position: absolute; z-index: -1; left: 50%; top: 0; width: min(58%, 24rem); aspect-ratio: 1; border-radius: 50%; translate: -50% 60%; opacity: 0; transition: translate 1.8s cubic-bezier(.3, 0, .2, 1), opacity 1.2s; background: radial-gradient(circle at 34% 40%, rgb(70 8 8 / .5) 0 9%, transparent 17%), radial-gradient(circle at 60% 28%, rgb(70 8 8 / .38) 0 12%, transparent 22%), radial-gradient(circle at 68% 58%, rgb(70 8 8 / .4) 0 7%, transparent 15%), radial-gradient(circle at 40% 36%, #e2574a, #b3261f 58%, #7c1512); }
+[data-sky='rising'] #moon { opacity: .55; translate: -50% 8%; } [data-sky='red'] #moon { opacity: 1; translate: -50% -16%; }
+.star { transition: opacity 1.5s; } [data-sky='red'] .star { opacity: .16; }
+#omen { display: flex; align-items: center; gap: .5rem; margin-top: .35rem; font-weight: 500; } #omen::before { content: ''; flex: none; width: .8rem; height: .8rem; border-radius: 50%; background: #d23a30; }
+@media (prefers-reduced-motion: reduce) { :root[data-sky], #moon, .star { transition: none; } }

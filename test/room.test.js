@@ -37,6 +37,7 @@ test('two friends play a whole game, every roll checks out, and they can play ag
   const end = await a.until((m) => m.stage === 'over', 40000);
   assert.equal(end.fair.tip, a.tip); assert.equal(end.fair.secrets[0], a.secret); assert.equal(end.fair.secrets[1], b.secret);
   assert.deepEqual(await check({ ...end.fair, rolls: end.rolls }), { ok: true, rolls: end.rolls.length });
+  const sky = a.all.flatMap((m) => (m.ev ?? []).filter((e) => e.is === 'moon').map((e) => e.now)); assert.deepEqual(sky.slice(0, 2), ['rising', 'red']); assert.ok(sky.length <= 3); // once a game
   assert.ok(!JSON.stringify(a.all).includes(b.id), 'nobody learns another player’s key');
   b.say({ t: 'again' }); const again = await a.until((m) => m.stage === 'lobby' && m.tag === 1); assert.ok(again.seats.every((s) => !s.ready)); assert.equal(again.fair, undefined);
   a.close(); b.close();

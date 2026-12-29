@@ -15,6 +15,7 @@
 - **Kill cam.** Capture a piece within 15 steps of home and the board itself stands up in 3D, and everyone watches it happen on that square. You can turn it off.
 - **Meme sounds.** Fah on a kill cam, a vine boom on a capture, bruh on three sixes, and more. One switch turns them off.
 - **Teams, 2 vs 2.** Partners sit opposite each other, and once your pieces are home you roll for your partner.
+- **The Blood Moon.** Once a game, at a random time, a red moon rises. After one turn of warning, stars aren't safe for two rounds, every capture gets a kill cam and gems count double. It never touches the dice, and a house rule turns it off.
 - **House rules.** Blocks, no way home without a capture, coming out on a 1, and more.
 - **Chat and quick reactions,** with a mute for each player.
 - **Gems, with nothing to pay for.** Earn them from small tasks and by landing on them. They only buy looks: kill cams, dice, pieces and victory dances.

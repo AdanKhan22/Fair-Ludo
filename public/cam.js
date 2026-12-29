@@ -104,7 +104,8 @@ function world(model, paint) {
   const sun = new T.DirectionalLight('#ffffff', 1.9); sun.position.set(-5, 11, 4); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 0.5, far: 32 }); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03; sun.shadow.radius = 5;
   const sky = new T.HemisphereLight('#ffffff', '#d8d8e0', 1.25), warm = new T.Color('#ffe2bd'), plain = new T.Color('#ffffff'); s.add(sun, sky);
   // Even light while it lies flat, so it matches the page; a low evening light once the camera is down.
-  return { s, light(x) { sun.position.set(mixed(-5, -8.5, x), mixed(11, 6.2, x), mixed(4, -2.5, x)); sun.intensity = mixed(1.9, 3.1, x); sun.color.copy(plain).lerp(warm, x); sky.intensity = mixed(1.25, 0.42, x); s.environmentIntensity = mixed(0.38, 0.5, x); } };
+  const blood = new T.Color('#ff9d86'), night = new T.Color('#c98a90');
+  return { s, light(x, moon) { if (moon) { sun.position.set(mixed(-5, -7, x), mixed(11, 7, x), mixed(4, -4.5, x)); sun.intensity = mixed(1.9, 2.3, x); sun.color.copy(plain).lerp(blood, x); sky.color.copy(plain).lerp(night, x); sky.intensity = mixed(1.25, 0.5, x); s.environmentIntensity = mixed(0.38, 0.32, x); return; } sun.position.set(mixed(-5, -8.5, x), mixed(11, 6.2, x), mixed(4, -2.5, x)); sun.intensity = mixed(1.9, 3.1, x); sun.color.copy(plain).lerp(warm, x); sky.intensity = mixed(1.25, 0.42, x); s.environmentIntensity = mixed(0.38, 0.5, x); } };
 }
 
 // The camera hangs from a point on the board, at a tilt and a distance. At x = 0 it is right above, matching the page.
@@ -120,7 +121,7 @@ function crane(eye, box, x, { on, yaw, tilt, far }) {
 function clearest(at, pieces) { let best = 0, least = Infinity; for (let k = -5; k <= 5; k++) { const yaw = k * 0.13 + 0.01, dir = V(Math.sin(yaw), 0, Math.cos(yaw)); let cost = Math.abs(yaw) * 0.6; for (const q of pieces) { const d = V().copy(q).sub(at), along = d.dot(dir); if (along > 0.4 && along < 3.2) cost += Math.max(0, 1 - Math.hypot(d.x - dir.x * along, d.z - dir.z * along) / 0.8) * (3.4 - along); } if (cost < least) { least = cost; best = yaw; } } return best; }
 
 // move: { s, p, path: [[r, c], …] from where it stands to the square it takes, hits: [{ s, p, home: [r, c] }] }
-export function kill({ model, paint, move, finish }) {
+export function kill({ model, paint, move, finish, moon }) {
   const w = world(model, paint), { s } = w, is = (a, b) => a.s === b.s && a.p === b.p, find = (x) => model.pieces.find((q) => is(q, x)), way = WAYS[finish] ?? WAYS.shatter, add = (q) => { const p = pawn(q.colour, q.skin); p.size = q.size; p.colour = q.colour; p.spot = at3([q.r, q.c]); s.add(p.all); return p; };
   const hero = add(find(move)), was = hero.size, path = [hero.spot, ...move.path.slice(1).map((c) => at3(c))], end = path.at(-1), steps = path.length - 1, on = (d) => { d = clamp(d, 0, steps); const i = Math.min(steps - 1, Math.floor(d)); return V().copy(path[i]).lerp(path[i + 1], d - i); };
   const along = (d) => { const p = V(), reach = Math.min(0.7, d, steps - d); for (let k = -4; k <= 4; k++) p.add(on(d + k / 4 * reach)); return p.divideScalar(9); }; // rounds the corners
@@ -134,7 +135,7 @@ export function kill({ model, paint, move, finish }) {
     const up = ease(part(t, 0.5, 1.35)), d = ease(part(t, 0.7, 2.15)) * steps, fall = way.drop ? part(t, HIT - 0.2, HIT) ** 2 : ease(part(t, HIT + 0.45, land)), high = 1.62 * up + (way.drop ? 0.22 * ease(part(t, 2, HIT - 0.2)) : 0);
     P.copy(along(d)); P.y = high * (1 - fall); hero.size = mixed(was, 1, up); put(hero, P, stand);
     taken.forEach((p) => { p.size = find(move.hits[taken.indexOf(p)]).size; put(p, p.spot, going > 0 ? stand : ease(part(t, 0.1, 1))); p.go(way.drop ? h + 0.07 : h, going); if (going > 0) p.all.scale.y *= stand > 0 ? mixed(0.1, 1, stand) : 1; });
-    crane(eye, model.box, x, { on: look, yaw: yaw + (drift - 0.5) * 0.16 * (yaw < 0 ? -1 : 1), tilt: (innerWidth < innerHeight ? 0.68 : 0.6) - drift * 0.05, far: 9 - drift * 1.5 }); w.light(x);
+    crane(eye, model.box, x, { on: look, yaw: yaw + (drift - 0.5) * 0.16 * (yaw < 0 ? -1 : 1), tilt: (innerWidth < innerHeight ? 0.68 : 0.6) - drift * 0.05, far: 9 - drift * 1.5 }); w.light(x, moon);
   } };
 }
 

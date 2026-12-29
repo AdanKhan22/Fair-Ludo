@@ -219,6 +219,7 @@ export class Room extends DurableObject {
       if (n === LINKS && g.phase !== 'over') { g.phase = 'over'; g.done.push(...g.at.map((_, s) => s).filter((s) => !g.done.includes(s))); }
     } else ev = rules.move(g, p ?? rules.pick(g));
     ev.push(...rules.drop(g, new DataView(rand(4).buffer).getUint32(0) / 2 ** 32)); // looks only, so it needs no proof
+    ev.push(...rules.sky(g, new DataView(rand(4).buffer).getUint32(0) / 2 ** 32));
     if (g.phase === 'over') r.stage = 'over';
     await this.plan(ev); this.tell(ev);
   }

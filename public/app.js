@@ -62,7 +62,7 @@ async function film(make, words, { cover = () => {}, bang = boom, sounds = {} } 
   if (track && stop.signal.aborted) track.gain.linearRampToValueAtTime(0, air.currentTime + 0.12); // skipped, so the sound goes too
   body.classList.remove('filming'); if (el.open) { el.className = 'out'; await nap(170); el.close(); } showing = null; return ok;
 }
-const killing = (by, whom, move, model, finish, far, cover) => film((c, paint) => c.kill({ model, paint, move, finish }), [`${far} steps from home`, `${by} ${LINES[finish][0]} ${whom}${LINES[finish][1]}`], { cover, sounds: { hit: 'fah' }, bang: () => { boom(); navigator.vibrate?.([60, 40, 120]); } });
+const killing = (by, whom, move, model, finish, far, cover, moon) => film((c, paint) => c.kill({ model, paint, move, finish, moon }), [moon ?? `${far} steps from home`, `${by} ${LINES[finish][0]} ${whom}${LINES[finish][1]}`], { cover, sounds: { hit: 'fah' }, bang: () => { boom(); navigator.vibrate?.([60, 40, 120]); } });
 const dancing = (winners, text, model, sound) => film((c, paint) => c.party({ model, paint, winners }), [text, text], { sounds: { hit: sound }, bang: chime });
 // For the shop: the same thing on a board made up for it.
 function practice(dance) {
@@ -143,7 +143,7 @@ class Here { // one phone, or against the computer. No internet needed.
   act(p) {
     const g = this.m.game; let ev;
     if (p === null) { if (g.phase !== 'roll') return; const v = plain(); this.m.rolls += v; this.m.by += g.turn; ev = rules.roll(g, v); } else ev = rules.move(g, p);
-    ev.push(...rules.drop(g, rand(1)[0] / 256));
+    ev.push(...rules.drop(g, rand(1)[0] / 256), ...rules.sky(g, rand(1)[0] / 256));
     if (g.phase === 'over') this.m.stage = 'over';
     this.tell(ev);
   }
@@ -172,6 +172,13 @@ async function show(m) {
   paint(m);
 }
 let note = '';
+// The sky over the board: nothing, the moon rising, or the Blood Moon.
+const bars = [...document.querySelectorAll('[name=theme-color]')].map((el) => [el, el.content]);
+function heaven(m, now) {
+  const root = document.documentElement, s = now === 'dawn' ? '' : now ?? '', el = $('#omen'), n = m?.game?.moon ? m.game.moon.end - m.game.turns : 0;
+  if (s || root.dataset.sky) root.dataset.sky = s; bars.forEach(([b, c]) => { b.content = s === 'red' ? '#190607' : c; });
+  const say = s === 'rising' ? 'A Blood Moon is rising. After this turn, stars aren’t safe.' : s ? `Blood Moon: stars aren’t safe. ${n < 2 ? 'Last turn' : `${n} turns left`}` : ''; el.hidden = !say; if (el.textContent !== say) el.textContent = say;
+}
 const partner = (m, s) => { const mine = mySeats(m); return !!m.game?.rules.teams && mine.length === 1 && (mine[0] + 2) % 4 === s; };
 const tellOf = (m, ev) => {
   const who = (s) => (isMe(m, s) ? 'You' : m.seats[s].name), last = ev.findLast((e) => ['hit', 'done', 'three', 'stuck'].includes(e.is)), r = ev.find((e) => e.is === 'roll');
@@ -186,17 +193,18 @@ async function act(m, e) {
   if (e.is === 'roll') { tint(m, e.seat); face(e.v, true); rattle(); await nap(board.still.matches ? 250 : 880); note = tellOf(m, [e]); $('#turn').textContent = note; $('#hint').textContent = ''; }
   if (e.is === 'move') await board.walk(e.seat, e.p, e.from, e.to, () => knock(420, 0.035, 0.07)).then(() => e.to === rules.HOME && m.game.phase !== 'over' && meme('yippee'));
   if (e.is === 'hit') {
-    knock(160, 0.2, 0.2); meme(e.big ? 'fah' : 'vine-boom'); if (isMe(m, e.whose)) navigator.vibrate?.(80); await board.back(e.whose, e.p); }
+    knock(160, 0.2, 0.2); meme(e.big || e.moon ? 'fah' : 'vine-boom'); if (isMe(m, e.whose)) navigator.vibrate?.(80); await board.back(e.whose, e.p); }
   if (e.is === 'gem') { board.gem(null); if (isMe(m, e.seat)) chime(); note = tellOf(m, [e]); $('#hint').textContent = note; await nap(450); }
+  if (e.is === 'moon') { heaven(m, e.now); if (e.now !== 'dawn') { knock(92, 1.6, 0.22); setTimeout(knock, 220, 69, 1.9, 0.2); } else chime(); await nap(1800); }
   if (e.is === 'three') meme('bruh'); if (e.is === 'stuck' && isMe(m, e.seat)) oops();
   if (e.is === 'three' || e.is === 'stuck' || e.is === 'hit') { note = tellOf(m, [e]); $('#hint').textContent = e.is === 'stuck' ? 'No piece can move' : e.is === 'three' ? 'Three sixes in a row, so the turn is lost' : note; if (e.is !== 'hit') await nap(900); }
 }
 // A capture close to home isn't shown on the flat board: the board itself stands up for it.
 async function scene(m, e) {
-  const hits = m.ev.filter((h) => h.is === 'hit'), big = hits.find((h) => h.big); if (!big || !camOn() || box.open) return false;
+  const hits = m.ev.filter((h) => h.is === 'hit'), big = hits.find((h) => h.big) ?? hits.find((h) => h.moon); if (!big || !camOn() || box.open) return false;
   const spot = (s, at, p) => board.spot(hue(m, s), at, p), who = (s, end) => (isMe(m, s) ? end : m.seats[s].name), path = []; for (let k = e.from; k <= e.to; k++) path.push(spot(e.seat, k, e.p));
   const cover = () => board.quietly(() => { board.put(e.seat, e.p, e.to); hits.forEach((h) => board.put(h.whose, h.p, -1)); });
-  m.filmed = await killing(who(big.seat, 'You'), who(big.whose, 'you'), { s: e.seat, p: e.p, path, hits: [big, ...hits.filter((h) => h !== big)].map((h) => ({ s: h.whose, p: h.p, home: spot(h.whose, -1, h.p) })) }, board.model(), m.seats[big.seat].wear?.cam ?? 'shatter', rules.HOME - big.from, cover);
+  m.filmed = await killing(who(big.seat, 'You'), who(big.whose, 'you'), { s: e.seat, p: e.p, path, hits: [big, ...hits.filter((h) => h !== big)].map((h) => ({ s: h.whose, p: h.p, home: spot(h.whose, -1, h.p) })) }, board.model(), m.seats[big.seat].wear?.cam ?? 'shatter', rules.HOME - big.from, cover, big.moon && (rules.SAFE.has(rules.square(hue(m, big.whose), big.from)) ? 'Stars aren’t safe tonight' : big.big ? undefined : 'Caught under the Blood Moon'));
   if (m.filmed) { cover(); note = tellOf(m, [big]); $('#hint').textContent = note; } return m.filmed;
 }
 const tint = (m, s) => { $('#die').className = `c${hue(m, s)}`; $('#die').dataset.skin = m.seats[s].wear?.die ?? 'glass'; };
@@ -208,6 +216,7 @@ function paint(m) {
   clearInterval(clock);
   const play = m.stage === 'play' || m.stage === 'over';
   $('#play').hidden = !play; $('#talk').hidden = !!m.mine; tasks(m);
+  heaven(m, play && m.stage === 'play' ? rules.moon(m.game) : null);
   if (!play) return lobby(m);
   const g = m.game, mine = myTurn(m) && !jobs && !table.lost, over = m.stage === 'over', name = m.seats[g.turn].name, solo = m.mine?.length > 1;
   body.className = 'game'; tint(m, g.turn); board.show(g, mine && g.phase === 'move' ? rules.options(g) : [], mine);
@@ -251,17 +260,17 @@ const faces = () => { $('#faces').innerHTML = Object.keys(REACTIONS).filter((k) 
 
 function home(why = '') {
   table?.close(); table = null; now = null; shape = ''; note = ''; clearInterval(clock); document.title = 'Fair Ludo: play Ludo online with friends, no ads';
-  body.className = 'home'; $('#play').hidden = $('#talk').hidden = $('#tasks').hidden = true; let saved = keep.get('here'); if (saved && !saved.game?.tally) saved = keep.drop('here');
+  heaven(); body.className = 'home'; $('#play').hidden = $('#talk').hidden = $('#tasks').hidden = true; let saved = keep.get('here'); if (saved && !saved.game?.tally) saved = keep.drop('here');
   $('#side').innerHTML = `<h1>Ludo with dice you can check</h1><p class="sub">Send a link, team up, and make every capture a show. No ads and no account.</p>${why ? `<p class="error" role="alert">${esc(why)}</p>` : ''}
     <div class="ways"><button type="button" class="main" data-go="new">Play with friends</button><div class="two"><button type="button" data-go="one">On one phone</button><button type="button" data-go="bot">Vs computer</button></div>${saved ? '<button type="button" class="quiet" data-go="back">Carry on with your last game</button>' : ''}</div>
     <label for="code">Have a room code?</label><form id="enter"><input id="code" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="6 letters and numbers"><button>Join</button></form><p class="error" id="wrong" role="alert" hidden></p>`;
   const g = rules.start(4); g.at = [[4, 23, -1, -1], [10, 56, -1, 53], [17, -1, -1, 0], [30, 8, -1, 52]]; board.setup(g.colours, 3, 4, []); board.show(g); g.turn = -1;
 }
-const HOUSE = [['gate', 'No way home without a capture'], ['blocks', 'Two pieces together can’t be captured'], ['one', 'A 1 also brings a piece out'], ['three', 'Three sixes in a row lose the turn'], ['bonus', 'A capture gives another roll']];
+const HOUSE = [['gate', 'No way home without a capture'], ['blocks', 'Two pieces together can’t be captured'], ['one', 'A 1 also brings a piece out'], ['three', 'Three sixes in a row lose the turn'], ['bonus', 'A capture gives another roll'], ['moon', 'A Blood Moon rises once a game']];
 const modes = (teams) => `<div class="pick" role="group" aria-label="Who against who">${[[false, 'Everyone alone'], [true, 'Teams, 2 vs 2']].map(([v, n]) => `<button type="button" data-rule="teams" data-on="${v}" aria-pressed="${teams === v}">${n}</button>`).join('')}</div>`;
 const odd = (r) => HOUSE.filter(([k]) => r[k] !== rules.USUAL[k]);
 let houseOpen = false;
-const house = (r, mine) => (mine ? `<details class="house" ${houseOpen ? 'open' : ''}><summary>House rules <small>${odd(r).length ? `${odd(r).length} changed` : 'the usual ones'}</small></summary>${HOUSE.map(([k, n]) => `<button type="button" role="switch" data-rule="${k}" data-on="${!r[k]}" aria-checked="${r[k]}"><span>${n}</span><i></i></button>`).join('')}</details>` : odd(r).length ? `<p class="note"><b>House rules:</b> ${odd(r).map(([k, n]) => (r[k] ? n : { three: 'Three sixes in a row are fine', bonus: 'A capture gives no extra roll' }[k])).join('. ')}.</p>` : '');
+const house = (r, mine) => (mine ? `<details class="house" ${houseOpen ? 'open' : ''}><summary>House rules <small>${odd(r).length ? `${odd(r).length} changed` : 'the usual ones'}</small></summary>${HOUSE.map(([k, n]) => `<button type="button" role="switch" data-rule="${k}" data-on="${!r[k]}" aria-checked="${r[k]}"><span>${n}</span><i></i></button>`).join('')}</details>` : odd(r).length ? `<p class="note"><b>House rules:</b> ${odd(r).map(([k, n]) => (r[k] ? n : { three: 'Three sixes in a row are fine', bonus: 'A capture gives no extra roll', moon: 'No Blood Moon' }[k])).join('. ')}.</p>` : '');
 function setup(bot) { // how many play on this phone
   const s = setup.s ??= { players: 2, pieces: 4, rules: rules.tidy() }; body.className = 'lobby';
   const pick = (key, all) => `<div class="pick" role="group">${all.map(([v, n]) => `<button type="button" data-set="${key}" data-v="${v}" aria-pressed="${s[key] === v}">${n}</button>`).join('')}</div>`;
@@ -295,7 +304,7 @@ const lost = () => { history.replaceState(null, '', '/'); home('That room doesn�
 // ---------- boxes ----------
 const box = $('#box'), open = (html, acts = '<button type="button" class="main" data-shut>Close</button>') => { box.innerHTML = `${html}<div class="acts">${acts}</div>`; if (!box.open) box.showModal(); box.scrollTop = 0; };
 async function finish(m) {
-  knock(660, 0.3, 0.15); const g = m.game, t = g.rules.teams, top = t ? g.done.slice(0, 2) : g.done.slice(0, 1), look = (s) => ({ colour: hue(m, s), skin: m.seats[s].wear?.piece, dance: m.seats[s].wear?.dance });
+  if (m.game.moon && rules.moon(m.game)) await nap(1500); knock(660, 0.3, 0.15); const g = m.game, t = g.rules.teams, top = t ? g.done.slice(0, 2) : g.done.slice(0, 1), look = (s) => ({ colour: hue(m, s), skin: m.seats[s].wear?.piece, dance: m.seats[s].wear?.dance });
   await nap(600); if (now !== m) return; const lost = !top.some((s) => isMe(m, s)) && g.done.some((s) => isMe(m, s)), sound = lost ? 'price-is-right-fail' : 'anime-wow'; if (!camOn() || document.hidden || !await dancing(top.map(look), winner(m), board.model(), sound)) meme(sound); if (now !== m) return;
   const got = purse.paid[m.fair?.tip ?? m.key]?.n;
   open(`<h2 id="boxtitle">${esc(winner(m))}</h2><ol class="places">${g.done.map((s, i) => `<li><i class="c${hue(m, s)}"></i>${esc(m.seats[s].name)}<small>${t ? (i < 2 ? 'Winner' : '') : ['First', 'Second', 'Third', 'Fourth'][i]}</small></li>`).join('')}</ol>${got ? `<p class="got">${GEM}You earned ${got} gems in this game</p>` : ''}${m.mine ? '' : `<p class="note">${proof.ok ? `This device checked all ${m.rolls.length} rolls. Every one was honest.` : esc(proof.why)}</p>`}`, `${m.me >= 0 ? '<button type="button" class="main" data-again>Play again</button>' : ''}<button type="button" data-dice>See the dice</button><button type="button" class="quiet" data-leave>Leave</button>`);
@@ -337,13 +346,13 @@ function dice() {
   `<button type="button" class="main" data-shut>Close</button>${m.mine ? '' : '<button type="button" data-save>Save the record</button>'}`);
   box.querySelectorAll('[data-h]').forEach((el) => { el.style.height = `${el.dataset.h * 3.2}rem`; });
 }
-const rulesBox = () => open(`<h2 id="boxtitle">How to play</h2><ul><li>Get all your pieces around the board and home before the others.</li><li>Roll a <b>six</b> to bring a piece out. A six also gives you another roll.</li><li>Land on someone else’s piece to send it back to its yard. You get another roll.</li><li>Squares with a <b>star</b>, and the coloured squares where pieces come out, are safe. Nobody can be sent back there.</li><li>You need the exact number to get home. Getting home gives you another roll.</li><li>Three sixes in a row lose the turn.</li><li>If only one move is possible, it’s made for you.</li></ul><h3>With friends</h3><p>You have 30 seconds for each move. If you run out of time or lose your connection, the computer moves for you until you’re back.</p>${now?.rules && odd(now.rules).length ? `<h3>House rules in this game</h3><ul>${odd(now.rules).map(([k, n]) => `<li>${now.rules[k] ? n : { three: 'Three sixes in a row are fine', bonus: 'A capture gives no extra roll' }[k]}</li>`).join('')}</ul>${now.rules.gate ? '<p>If all your pieces are waiting in front of the last lane, it opens by itself.</p>' : ''}` : ''}<h3>Teams</h3><p>Partners sit opposite each other and can’t capture each other. When all your pieces are home, your rolls move your partner’s. The first team with all its pieces home wins.</p><h3>Gems</h3><p>Land on a gem to pick it up. Gems only buy looks, so nobody can pay or play their way to better dice.</p>`);
+const rulesBox = () => open(`<h2 id="boxtitle">How to play</h2><ul><li>Get all your pieces around the board and home before the others.</li><li>Roll a <b>six</b> to bring a piece out. A six also gives you another roll.</li><li>Land on someone else’s piece to send it back to its yard. You get another roll.</li><li>Squares with a <b>star</b>, and the coloured squares where pieces come out, are safe. Nobody can be sent back there.</li><li>You need the exact number to get home. Getting home gives you another roll.</li><li>Three sixes in a row lose the turn.</li><li>If only one move is possible, it’s made for you.</li></ul><h3>The Blood Moon</h3><p>Once a game, at a random time, a red moon rises. You get one turn of warning. Then, for two rounds, pieces on a <b>star</b> can be sent back, every capture gets a kill cam, and gems count double. The coloured starting squares and your last lane stay safe. The dice don’t change.</p><h3>With friends</h3><p>You have 30 seconds for each move. If you run out of time or lose your connection, the computer moves for you until you’re back.</p>${now?.rules && odd(now.rules).length ? `<h3>House rules in this game</h3><ul>${odd(now.rules).map(([k, n]) => `<li>${now.rules[k] ? n : { three: 'Three sixes in a row are fine', bonus: 'A capture gives no extra roll', moon: 'No Blood Moon' }[k]}</li>`).join('')}</ul>${now.rules.gate ? '<p>If all your pieces are waiting in front of the last lane, it opens by itself.</p>' : ''}` : ''}<h3>Teams</h3><p>Partners sit opposite each other and can’t capture each other. When all your pieces are home, your rolls move your partner’s. The first team with all its pieces home wins.</p><h3>Gems</h3><p>Land on a gem to pick it up. Gems only buy looks, so nobody can pay or play their way to better dice.</p>`);
 let bye; const toast = (t) => { $('.toast')?.remove(); const el = document.createElement('div'); el.className = 'toast'; el.role = 'status'; el.textContent = t; body.append(el); clearTimeout(bye); bye = setTimeout(() => el.remove(), 3000); };
 
 // ---------- taps ----------
 const roll = () => { if (now && myTurn(now) && now.game.phase === 'roll' && !jobs) { $('#die').classList.remove('can'); $('#die').disabled = true; table.send({ t: 'roll' }); } };
 const enter = (code) => { history.replaceState(null, '', `/#${code}`); (keep.get('ids') ?? {})[code] ? begin(code) : ask(code); };
-const begin = (code, name) => { table?.close(); now = null; note = ''; table = new Online(code, name); body.className = 'lobby'; $('#side').innerHTML = '<h2>Opening the room…</h2>'; };
+const begin = (code, name) => { table?.close(); now = null; note = ''; heaven(); table = new Online(code, name); body.className = 'lobby'; $('#side').innerHTML = '<h2>Opening the room…</h2>'; };
 const local = (m) => { m.mine.forEach((s) => { m.seats[s].wear = { ...purse.wear }; }); table?.close(); now = null; note = ''; proof = { n: 0, ok: true }; table = new Here(m); };
 document.addEventListener('submit', async (e) => {
   e.preventDefault(); const f = e.target, err = $('#wrong');

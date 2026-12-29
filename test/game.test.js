@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CAM, HOME, SAFE, USUAL, can, drop, move, mover, options, pick, roll, square, start, time, won, worth } from '../public/game.js';
+import { CAM, HOME, SAFE, USUAL, can, drop, moon, move, mover, options, pick, roll, sky, square, start, time, won, worth } from '../public/game.js';
 import { WORN, dress, REACTIONS, ITEMS } from '../public/shop.js';
 import { FACE, SOUNDS } from '../public/memes.js';
 import { LINKS, chain, check, die, first, hex, mix, plain, print, rand } from '../public/fair.js';
@@ -75,7 +75,7 @@ const whole = (g) => { while (g.phase !== 'over') { const ev = g.phase === 'roll
 const ruled = (at, rules, turn = 0) => Object.assign(start(at.length, at[0].length, 0, rules), { at, turn });
 test('every mix of house rules gives games that end', () => {
   let most = 0; const keys = Object.keys(USUAL);
-  for (let i = 0; i < 64; i++) { const rules = Object.fromEntries(keys.map((k, b) => [k, !!(i >> b & 1)])); for (let j = 0; j < 24; j++) most = Math.max(most, whole(start(rules.teams ? 4 : 2 + j % 3, j % 2 ? 4 : 2, 0, rules, i * j)).rolls); }
+  for (let i = 0; i < 2 ** keys.length; i++) { const rules = Object.fromEntries(keys.map((k, b) => [k, !!(i >> b & 1)])); for (let j = 0; j < 12; j++) most = Math.max(most, whole(start(rules.teams ? 4 : 2 + j % 3, j % 2 ? 4 : 2, 0, rules, i * j)).rolls); }
   console.log(`house rules: ${most} rolls at most`);
 });
 test('teams: partners are safe from each other, finish together and win together', () => {
@@ -111,4 +111,19 @@ test('every meme sound has its file, a source and an offline copy', async () => 
   const { readFile } = await import('node:fs/promises'), at = (p) => readFile(new URL(`../public/${p}`, import.meta.url)), notes = String(await at('sounds/README.md')), sw = String(await at('sw.js'));
   for (const name of Object.keys(SOUNDS)) { assert.ok((await at(`sounds/${name}.mp3`)).length > 1000, name); assert.ok(notes.includes(`${name}.mp3`), name); assert.ok(sw.includes(`/sounds/${name}.mp3`), name); }
   for (const [face, name] of Object.entries(FACE)) { assert.ok(SOUNDS[name], name); assert.ok(Object.values(REACTIONS).flat().includes(face), face); }
+});
+
+test('the Blood Moon: a warning, two rounds without safe stars, then dawn', () => {
+  const g = start(2, 4, 0); g.at = [[50, 20, 26, 4], [-1, -1, -1, -1]]; g.turns = 20;
+  assert.deepEqual(sky(g, 0), [{ is: 'moon', now: 'rising' }]); assert.equal(moon(g), 'rising'); assert.deepEqual(sky(g, 0), []);
+  const star = 8, foe = (star + 26) % 52; // the same square, seen from the other side
+  const hit = (at) => { g.at = [[at, -1, -1, -1], [-1, -1, -1, -1]]; g.at[1][0] = (at + 3 + 26) % 52; g.turn = 0; g.phase = 'move'; g.die = 3; return move(g, 0).filter((e) => e.is === 'hit'); };
+  assert.equal(SAFE.has(square(2, foe)), true); assert.equal(hit(star - 3).length, 0); // still safe during the warning
+  assert.equal(moon(g), 'red'); assert.deepEqual(sky(g, 0), [{ is: 'moon', now: 'red' }]);
+  const [h] = hit(star - 3); assert.equal(h.moon, true); assert.equal(h.big, false); assert.ok(time([h]) > CAM);
+  assert.equal(hit(10).length, 0); // 13 is a coloured starting square, safe even now
+  g.gem = 5; g.at = [[2, -1, -1, -1], [-1, -1, -1, -1]]; g.turn = 0; g.phase = 'move'; g.die = 3; const before = worth(g, 0, false); move(g, 0); assert.equal(worth(g, 0, false) - before, 10);
+  g.turns = g.moon.end; assert.equal(moon(g), null); assert.deepEqual(sky(g, 0), [{ is: 'moon', now: 'dawn' }]); assert.deepEqual(sky(g, 0), []); assert.equal(hit(star - 3).length, 0);
+  const off = start(2, 4, 0, { ...USUAL, moon: false }); off.at[0] = [50, 50, 50, 50]; assert.deepEqual(sky(off, 0), []);
+  const old = start(2, 4, 0); delete old.moon; delete old.turns; delete old.rules.moon; assert.equal(moon(old), null); assert.deepEqual(sky(old, 0), []); // a game saved before this version
 });
