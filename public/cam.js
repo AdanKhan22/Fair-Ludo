@@ -126,7 +126,7 @@ export function kill({ model, paint, move, finish }) {
   const along = (d) => { const p = V(), reach = Math.min(0.7, d, steps - d); for (let k = -4; k <= 4; k++) p.add(on(d + k / 4 * reach)); return p.divideScalar(9); }; // rounds the corners
   const taken = move.hits.map((x, i) => { const p = add(find(x)); p.go = way.make(p, s, i, at3(x.home)); return p; }), crowd = model.pieces.filter((q) => !is(q, move) && !move.hits.some((x) => is(x, q))).map(add);
   const eye = new T.PerspectiveCamera(32, 1, 0.1, 90), yaw = clearest(end, crowd.map((p) => p.spot)), look = V(end.x, 0.95, end.z), long = 5.5, land = way.drop ? HIT : HIT + 1.35;
-  return { s, eye, end: long, cues: [[HIT, 'hit'], [long - 0.45, 'step']], say: [1.35, HIT + 0.25, 4.1], world: w, frame(t) {
+  return { s, eye, end: long, cues: [[way.drop ? HIT : HIT - 0.25, 'hit'], [long - 0.45, 'step']], say: [1.35, HIT + 0.25, 4.1], world: w, frame(t) {
     const h = t - (way.drop ? HIT : HIT - 0.25), x = ease(part(t, 0.08, 1.75)) * (1 - ease(part(t, 3.85, long - 0.05))), stand = ease(part(t, 0.1, 1)) * (1 - ease(part(t, long - 0.75, long - 0.08))), going = part(t, 3.75, long - 0.4), drift = ease(part(t, 0.9, 4.7));
     w.cover = part(t, 0.14, 0.5) * (1 - part(t, long - 0.36, long - 0.06));
     crowd.forEach((p) => put(p, p.spot, stand));

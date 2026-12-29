@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CAM, HOME, SAFE, USUAL, can, drop, move, mover, options, pick, roll, square, start, time, won, worth } from '../public/game.js';
-import { WORN, dress } from '../public/shop.js';
+import { WORN, dress, REACTIONS, ITEMS } from '../public/shop.js';
+import { FACE, SOUNDS } from '../public/memes.js';
 import { LINKS, chain, check, die, first, hex, mix, plain, print, rand } from '../public/fair.js';
 
 const set = (at, turn = 0) => Object.assign(start(at.length, at[0].length), { at, turn });
@@ -105,3 +106,9 @@ test('captures close to home, revenge, tasks and gems are counted once', () => {
   for (let i = 0; i < 300; i++) { const w = whole(start(4, 4, 0, { teams: i % 2 === 0 }, i * 99)); assert.ok(w.tasks.every((t) => new Set(t).size === 3)); for (let s = 0; s < 4; s++) assert.ok(worth(w, s) >= 10 && worth(w, s) < 250); }
 });
 test('looks can only be ones that exist', () => { assert.deepEqual(dress({ cam: 'sand', die: 'constructor', piece: 5 }), { ...WORN, cam: 'sand' }); assert.deepEqual(dress(null), WORN); });
+
+test('every meme sound has its file, a source and an offline copy', async () => {
+  const { readFile } = await import('node:fs/promises'), at = (p) => readFile(new URL(`../public/${p}`, import.meta.url)), notes = String(await at('sounds/README.md')), sw = String(await at('sw.js'));
+  for (const name of Object.keys(SOUNDS)) { assert.ok((await at(`sounds/${name}.mp3`)).length > 1000, name); assert.ok(notes.includes(`${name}.mp3`), name); assert.ok(sw.includes(`/sounds/${name}.mp3`), name); }
+  for (const [face, name] of Object.entries(FACE)) { assert.ok(SOUNDS[name], name); assert.ok(Object.values(REACTIONS).flat().includes(face), face); }
+});

@@ -13,6 +13,7 @@
 - **Send a link and play.** Two to four players, on any phone or computer. Empty seats can go to the computer.
 - **Dice nobody can fix.** Every phone helps decide the rolls and checks each one as it lands. Tap the tick to see every number, and who got how many sixes.
 - **Kill cam.** Capture a piece within 15 steps of home and the board itself stands up in 3D, and everyone watches it happen on that square. You can turn it off.
+- **Meme sounds.** A real "fah" when a piece goes in the kill cam. One switch turns meme sounds off.
 - **Teams, 2 vs 2.** Partners sit opposite each other, and once your pieces are home you roll for your partner.
 - **House rules.** Blocks, no way home without a capture, coming out on a 1, and more.
 - **Chat and quick reactions,** with a mute for each player.
@@ -70,6 +71,7 @@ Open http://localhost:8792. Run the tests with `npm test`. To put your own copy 
 | `public/board.js` | The board and the pieces |
 | `public/cam.js` | The kill cam and the victory dance |
 | `public/shop.js` | What gems can buy |
+| `public/memes.js`, `public/sounds/` | Meme sounds, and where they come from |
 | `public/three.js` | The parts of three.js the kill cam uses, packed by `npm run build:3d` |
 | `public/app.js` | The pages |
 | `public/line.js` | The connection, with a way around networks that block WebSockets |

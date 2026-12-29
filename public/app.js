@@ -3,6 +3,7 @@ import * as rules from './game.js';
 import { check, die as work, hex, mix, plain, print, rand } from './fair.js';
 import { open as dial } from './line.js';
 import { ITEMS, REACTIONS, WORN, dress, surprise } from './shop.js';
+import { FACE as FACES, SOUNDS, load as loadMeme, play as playMeme } from './memes.js';
 
 const $ = (s, el = document) => el.querySelector(s), body = document.body;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -21,6 +22,15 @@ function boom() { // the blow in the kill cam
   if (!loud || document.hidden) return; knock(150, 0.7, 0.4);
   try { const n = air.sampleRate * 0.6, b = air.createBuffer(1, n, air.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 4; const s = air.createBufferSource(), f = air.createBiquadFilter(), v = air.createGain(); s.buffer = b; f.type = 'lowpass'; f.frequency.value = 900; v.gain.value = 0.35; s.connect(f).connect(v).connect(air.destination); s.start(); } catch { /* no sound here */ }
 }
+// The meme sounds, on top of the small ones. They share one volume, so several at once never get too loud.
+let desk; const mixer = () => { air ??= new AudioContext(); air.resume(); if (desk) return; const c = air.createDynamicsCompressor(); c.threshold.value = -14; c.ratio.value = 8; c.connect(air.destination); desk = air.createGain(); desk.gain.value = 0.8; desk.connect(c); };
+const memes = () => loud && (keep.get('memes') ?? true), meme = (name, to) => {
+  if (!memes() || document.hidden || !SOUNDS[name]) return false;
+  try { mixer(); playMeme(air, to ?? desk, name); return true; } catch { return false; }
+};
+const aside = () => { try { mixer(); const g = air.createGain(); g.connect(desk); return g; } catch { return null; } }; // its own volume, so skipping can end it
+let lastFace = 0; const cheer = (face) => { const now = Date.now(); if (showing || now - lastFace < 600 || !FACES[face]) return false; lastFace = now; return meme(FACES[face]); }; // not one on top of another
+addEventListener('pointerdown', () => air?.state === 'suspended' && air.resume(), { passive: true }); // phones only allow sound after a touch
 const chime = () => [880, 1320].forEach((f, i) => setTimeout(knock, i * 90, f, 0.16, 0.08));
 const setSound = () => { $('#sound').innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/>${loud ? '<path d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.700 7.700 0 0 1 0 11"/>' : '<path d="M16 9.500l5 5M21 9.500l-5 5"/>'}</svg>`; $('#sound').ariaPressed = loud; $('#sound').title = loud ? 'Sound on' : 'Sound off'; };
 
@@ -40,17 +50,18 @@ function earn(m) { // works from the whole game, so nothing is lost or paid twic
 let camera, showing; const calm = matchMedia('(prefers-reduced-motion: reduce)'), camOn = () => keep.get('cam') ?? !calm.matches, lens = () => (camera ??= import('./cam.js').catch(() => null));
 const LINES = { shatter: ['shattered', ''], melt: ['melted', ''], sink: ['sank', ''], sand: ['turned', ' to sand'], weightless: ['took', ' apart'] };
 const ink = (k) => getComputedStyle(document.documentElement).getPropertyValue(`--${k}`).trim(), inks = () => ({ cell: ink('cell'), mute: ink('mute'), c: [0, 1, 2, 3].map((k) => ink(`c${k}`)) });
-async function film(make, words, { cover = () => {}, bang = boom } = {}) {
+async function film(make, words, { cover = () => {}, bang = boom, sounds = {} } = {}) {
   const c = await Promise.race([lens(), nap(2500)]), el = $('#cam'); if (!c || showing) return false;
-  const stop = new AbortController(), paint = inks(), canvas = $('canvas', el), say = $('#camsay'); showing = stop; let ok = true; say.textContent = ''; say.className = '';
+  const stop = new AbortController(), paint = inks(), canvas = $('canvas', el), say = $('#camsay'); showing = stop; let track = null; let ok = true; say.textContent = ''; say.className = '';
   try {
     const it = make(c, paint); c.draw(canvas, it, 0, ink('bg')); // the first picture looks just like the board under it
     el.className = ''; el.showModal(); el.addEventListener('close', () => stop.abort(), { once: true }); setTimeout(() => { cover(); if (showing === stop) body.classList.add('filming'); }, 150);
-    await c.play(canvas, it, { stop: stop.signal, paper: ink('bg'), cue: (k) => (k === 'hit' ? bang() : knock(420, 0.035, 0.09)), say: (n) => { if (words[n]) say.textContent = words[n]; say.className = words[n] ? 'on' : ''; } }); cover();
+    await c.play(canvas, it, { stop: stop.signal, paper: ink('bg'), cue: (k) => { if (memes()) track ??= aside(); if (sounds[k] && track) meme(sounds[k], track); if (k === 'hit') bang(); else if (k === 'step') knock(420, 0.035, 0.09); }, say: (n) => { if (words[n]) say.textContent = words[n]; say.className = words[n] ? 'on' : ''; } }); cover();
   } catch (e) { console.warn('No 3D here', e.message); camera = Promise.resolve(null); ok = false; }
+  if (track && stop.signal.aborted) track.gain.linearRampToValueAtTime(0, air.currentTime + 0.12); // skipped, so the sound goes too
   body.classList.remove('filming'); if (el.open) { el.className = 'out'; await nap(170); el.close(); } showing = null; return ok;
 }
-const killing = (by, whom, move, model, finish, far, cover) => film((c, paint) => c.kill({ model, paint, move, finish }), [`${far} steps from home`, `${by} ${LINES[finish][0]} ${whom}${LINES[finish][1]}`], { cover, bang: () => { boom(); navigator.vibrate?.([60, 40, 120]); } });
+const killing = (by, whom, move, model, finish, far, cover) => film((c, paint) => c.kill({ model, paint, move, finish }), [`${far} steps from home`, `${by} ${LINES[finish][0]} ${whom}${LINES[finish][1]}`], { cover, sounds: { hit: 'fah' }, bang: () => { boom(); navigator.vibrate?.([60, 40, 120]); } });
 const dancing = (winners, text, model) => film((c, paint) => c.party({ model, paint, winners }), [text, text], { bang: chime });
 // For the shop: the same thing on a board made up for it.
 function practice(dance) {
@@ -59,7 +70,8 @@ function practice(dance) {
   return { model: { ...b.model(), box: { x: innerWidth / 2, y: innerHeight / 2, w: Math.min(innerWidth, innerHeight) * 0.92 } }, move: { s: 0, p: 0, path: [14, 15, 16, 17, 18].map((k) => spot(0, k, 0)), hits: [{ s: 2, p: 0, home: spot(2, -1, 0) }] } };
 }
 const rehearse = (kind, id) => { const { model, move } = practice(kind === 'dance'); return kind === 'dance' ? dancing([{ colour: 0, skin: purse.wear.piece, dance: id }], ITEMS.dance[id][0], model) : killing('You', 'Yellow', move, model, id, rules.HOME - 44); };
-let warmed; const warm = () => { if (warmed) return; warmed = true; setTimeout(async () => { const c = await lens(); if (!c || showing) return; try { const { model, move } = practice(); await c.warm($('#cam canvas'), ['shatter', 'sand'].map((finish) => c.kill({ model, move, finish, paint: inks() }))); } catch { /* it still works, only slower */ } }, 1200); };
+let warmed; const warm = () => { if (warmed) return; warmed = true; setTimeout(async () => { if (memes()) try { mixer(); Object.keys(SOUNDS).forEach((n) => loadMeme(air, n)); } catch { /* no sound here */ }
+  const c = await lens(); if (!c || showing) return; try { const { model, move } = practice(); await c.warm($('#cam canvas'), ['shatter', 'sand'].map((finish) => c.kill({ model, move, finish, paint: inks() }))); } catch { /* it still works, only slower */ } }, 1200); };
 
 // ---------- the die ----------
 const PIPS = { 1: [4], 2: [2, 6], 3: [2, 4, 6], 4: [1, 2, 6, 7], 5: [1, 2, 4, 6, 7], 6: [1, 2, 3, 5, 6, 7] }, FACE = { 1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180] };
@@ -225,7 +237,7 @@ function chatter(m) {
   if (m.t === 'slow') return toast('That’s a lot at once. Wait a few seconds.');
   if (quietNow(m.no)) return;
   if (m.t === 'chat') { chats = [...chats.slice(-39), m]; log(); }
-  const s = seatNo(m.no); if (s !== now?.me) knock(m.t === 'chat' ? 720 : 980, 0.06, 0.06); bubble(m.no, s, m.text ?? m.face, m.t === 'react');
+  const s = seatNo(m.no); if (!(m.t === 'react' && cheer(m.face)) && s !== now?.me) knock(m.t === 'chat' ? 720 : 980, 0.06, 0.06); bubble(m.no, s, m.text ?? m.face, m.t === 'react');
 }
 function bubble(no, s, text, big) { // pops up over that player's corner
   const at = document.querySelector(body.className === 'game' ? `.names [data-seat="${s}"]` : `.seats [data-no="${no}"]`)?.getBoundingClientRect(); if (!at || box.open) return;
@@ -295,7 +307,7 @@ function shop(kind = shop.kind ?? 'cam', say = '') {
   open(`<div class="top"><h2 id="boxtitle">Gems and looks</h2><b>${GEM}${purse.gems}</b></div><div class="tabs" role="group" aria-label="What to change">${Object.entries(KINDS).map(([k, n]) => `<button type="button" data-kind="${k}" aria-pressed="${k === kind}">${n}</button>`).join('')}</div>
     <ul class="goods">${Object.entries(ITEMS[kind]).map(([id, [name, price]]) => { const has = owns(kind, id), on = kind === 'talk' ? has : purse.wear[kind] === id, short = price - purse.gems; return `<li><span class="view">${view(id)}</span><span>${name}</span>${on ? '<em>In use</em>' : `<button type="button" class="${has ? '' : 'main'}" data-get="${id}" ${!has && short > 0 ? 'disabled' : ''} aria-label="${has ? `Use ${name}` : `Buy ${name} for ${price} gems`}">${has ? 'Use' : `${GEM}${price}`}</button>`}</li>`; }).join('')}</ul>
     <p class="note" role="status">${say || 'Looks never change the dice or the rules. Earn gems from tasks, gems on the board, big captures and finishing games.'}</p>
-    ${kind === 'cam' ? `<button type="button" class="switch" role="switch" data-camera aria-checked="${camOn()}"><span>Show the kill cam on this device</span><i></i></button>` : ''}
+    ${kind === 'cam' ? `<button type="button" class="switch" role="switch" data-camera aria-checked="${camOn()}"><span>Show the kill cam on this device</span><i></i></button>` : ''}${kind === 'cam' || kind === 'talk' ? `<button type="button" class="switch" role="switch" data-memes aria-checked="${keep.get('memes') ?? true}"><span>Meme sounds</span><i></i></button>` : ''}
     <details><summary>Move your gems to another device</summary><p>Your gems and looks are saved only in this browser. This code holds a copy of them.</p><div class="acts"><button type="button" data-copycode>Copy my code</button></div><form id="restore"><input id="paste" aria-label="Paste a code" placeholder="Paste a code" autocomplete="off" spellcheck="false"><button>Use it</button></form></details>`);
 }
 const codeOf = () => `LUDO-${btoa(JSON.stringify([purse.gems, purse.own, purse.wear])).replace(/=+$/, '')}`;
@@ -355,6 +367,7 @@ document.addEventListener('click', async (e) => {
   else if (d.kind) { shop(d.kind); $(`[data-kind="${d.kind}"]`, box).focus(); }
   else if (d.get) get(d.get);
   else if (d.watch) rehearse(shop.kind, d.watch);
+  else if ('memes' in d) { keep.set('memes', !(keep.get('memes') ?? true)); shop(shop.kind); $('[data-memes]', box).focus(); }
   else if ('camera' in d) { keep.set('cam', !camOn()); shop('cam'); $('[data-camera]', box).focus(); }
   else if ('copycode' in d) { try { await navigator.clipboard.writeText(codeOf()); shop(shop.kind, 'Copied. Paste it here on your other device.'); } catch { $('#paste').value = codeOf(); $('#paste').select(); } }
   else if (d.face) table.send({ t: 'react', face: d.face });
