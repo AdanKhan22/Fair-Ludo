@@ -13,7 +13,7 @@
 - **Send a link and play.** Two to four players, on any phone or computer. Empty seats can go to the computer.
 - **Dice nobody can fix.** Every phone helps decide the rolls and checks each one as it lands. Tap the tick to see every number, and who got how many sixes.
 - **Kill cam.** Capture a piece within 15 steps of home and the board itself stands up in 3D, and everyone watches it happen on that square. You can turn it off.
-- **Meme sounds.** A real "fah" when a piece goes in the kill cam. One switch turns meme sounds off.
+- **Meme sounds.** Fah on a kill cam, a vine boom on a capture, bruh on three sixes, and more. One switch turns them off.
 - **Teams, 2 vs 2.** Partners sit opposite each other, and once your pieces are home you roll for your partner.
 - **House rules.** Blocks, no way home without a capture, coming out on a 1, and more.
 - **Chat and quick reactions,** with a mute for each player.

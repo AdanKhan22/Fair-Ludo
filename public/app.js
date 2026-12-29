@@ -29,6 +29,7 @@ const memes = () => loud && (keep.get('memes') ?? true), meme = (name, to) => {
   try { mixer(); playMeme(air, to ?? desk, name); return true; } catch { return false; }
 };
 const aside = () => { try { mixer(); const g = air.createGain(); g.connect(desk); return g; } catch { return null; } }; // its own volume, so skipping can end it
+let lastError = 0; const oops = () => { if (Date.now() - lastError < 20000) return; lastError = Date.now(); meme('windows-xp-error'); }; // early on nobody can move for many turns
 let lastFace = 0; const cheer = (face) => { const now = Date.now(); if (showing || now - lastFace < 600 || !FACES[face]) return false; lastFace = now; return meme(FACES[face]); }; // not one on top of another
 addEventListener('pointerdown', () => air?.state === 'suspended' && air.resume(), { passive: true }); // phones only allow sound after a touch
 const chime = () => [880, 1320].forEach((f, i) => setTimeout(knock, i * 90, f, 0.16, 0.08));
@@ -62,7 +63,7 @@ async function film(make, words, { cover = () => {}, bang = boom, sounds = {} } 
   body.classList.remove('filming'); if (el.open) { el.className = 'out'; await nap(170); el.close(); } showing = null; return ok;
 }
 const killing = (by, whom, move, model, finish, far, cover) => film((c, paint) => c.kill({ model, paint, move, finish }), [`${far} steps from home`, `${by} ${LINES[finish][0]} ${whom}${LINES[finish][1]}`], { cover, sounds: { hit: 'fah' }, bang: () => { boom(); navigator.vibrate?.([60, 40, 120]); } });
-const dancing = (winners, text, model) => film((c, paint) => c.party({ model, paint, winners }), [text, text], { bang: chime });
+const dancing = (winners, text, model, sound) => film((c, paint) => c.party({ model, paint, winners }), [text, text], { sounds: { hit: sound }, bang: chime });
 // For the shop: the same thing on a board made up for it.
 function practice(dance) {
   const g = rules.start(4), b = new Board(document.createElement('div'), () => {}), spot = (s, at, p) => b.spot(g.colours[s], at, p);
@@ -183,10 +184,11 @@ const tellOf = (m, ev) => {
 const isMe = (m, s) => (m.mine ? m.mine.length === 1 && m.mine[0] === s : m.me === s);
 async function act(m, e) {
   if (e.is === 'roll') { tint(m, e.seat); face(e.v, true); rattle(); await nap(board.still.matches ? 250 : 880); note = tellOf(m, [e]); $('#turn').textContent = note; $('#hint').textContent = ''; }
-  if (e.is === 'move') await board.walk(e.seat, e.p, e.from, e.to, () => knock(420, 0.035, 0.07));
+  if (e.is === 'move') await board.walk(e.seat, e.p, e.from, e.to, () => knock(420, 0.035, 0.07)).then(() => e.to === rules.HOME && m.game.phase !== 'over' && meme('yippee'));
   if (e.is === 'hit') {
-    knock(160, 0.2, 0.2); if (isMe(m, e.whose)) navigator.vibrate?.(80); await board.back(e.whose, e.p); }
+    knock(160, 0.2, 0.2); meme(e.big ? 'fah' : 'vine-boom'); if (isMe(m, e.whose)) navigator.vibrate?.(80); await board.back(e.whose, e.p); }
   if (e.is === 'gem') { board.gem(null); if (isMe(m, e.seat)) chime(); note = tellOf(m, [e]); $('#hint').textContent = note; await nap(450); }
+  if (e.is === 'three') meme('bruh'); if (e.is === 'stuck' && isMe(m, e.seat)) oops();
   if (e.is === 'three' || e.is === 'stuck' || e.is === 'hit') { note = tellOf(m, [e]); $('#hint').textContent = e.is === 'stuck' ? 'No piece can move' : e.is === 'three' ? 'Three sixes in a row, so the turn is lost' : note; if (e.is !== 'hit') await nap(900); }
 }
 // A capture close to home isn't shown on the flat board: the board itself stands up for it.
@@ -294,7 +296,7 @@ const lost = () => { history.replaceState(null, '', '/'); home('That room doesnâ
 const box = $('#box'), open = (html, acts = '<button type="button" class="main" data-shut>Close</button>') => { box.innerHTML = `${html}<div class="acts">${acts}</div>`; if (!box.open) box.showModal(); box.scrollTop = 0; };
 async function finish(m) {
   knock(660, 0.3, 0.15); const g = m.game, t = g.rules.teams, top = t ? g.done.slice(0, 2) : g.done.slice(0, 1), look = (s) => ({ colour: hue(m, s), skin: m.seats[s].wear?.piece, dance: m.seats[s].wear?.dance });
-  await nap(600); if (now !== m) return; if (camOn() && !document.hidden) await dancing(top.map(look), winner(m), board.model()); if (now !== m) return;
+  await nap(600); if (now !== m) return; const lost = !top.some((s) => isMe(m, s)) && g.done.some((s) => isMe(m, s)), sound = lost ? 'price-is-right-fail' : 'anime-wow'; if (!camOn() || document.hidden || !await dancing(top.map(look), winner(m), board.model(), sound)) meme(sound); if (now !== m) return;
   const got = purse.paid[m.fair?.tip ?? m.key]?.n;
   open(`<h2 id="boxtitle">${esc(winner(m))}</h2><ol class="places">${g.done.map((s, i) => `<li><i class="c${hue(m, s)}"></i>${esc(m.seats[s].name)}<small>${t ? (i < 2 ? 'Winner' : '') : ['First', 'Second', 'Third', 'Fourth'][i]}</small></li>`).join('')}</ol>${got ? `<p class="got">${GEM}You earned ${got} gems in this game</p>` : ''}${m.mine ? '' : `<p class="note">${proof.ok ? `This device checked all ${m.rolls.length} rolls. Every one was honest.` : esc(proof.why)}</p>`}`, `${m.me >= 0 ? '<button type="button" class="main" data-again>Play again</button>' : ''}<button type="button" data-dice>See the dice</button><button type="button" class="quiet" data-leave>Leave</button>`);
 }
