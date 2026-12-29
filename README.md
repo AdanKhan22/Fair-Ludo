@@ -6,13 +6,13 @@
 
 ![A team game: the dice, quick reactions, chat, your tasks, and the board](docs/fair-ludo.jpg)
 
-![The kill cam: a piece is flattened by a hammer, and another is hit by a meteor](docs/kill-cam.gif)
+![The kill cam: the flat board stands up, a piece is hit by a meteor on its own square, and the board lies flat again](docs/kill-cam.gif)
 
 ## What it does
 
 - **Send a link and play.** Two to four players, on any phone or computer. Empty seats can go to the computer.
 - **Dice nobody can fix.** Every phone helps decide the rolls and checks each one as it lands. Tap the tick to see every number, and who got how many sixes.
-- **Kill cam.** Capture a piece within 15 steps of home and everyone watches it happen in 3D. You can turn it off.
+- **Kill cam.** Capture a piece within 15 steps of home and the board itself stands up in 3D, and everyone watches it happen on that square. You can turn it off.
 - **Teams, 2 vs 2.** Partners sit opposite each other, and once your pieces are home you roll for your partner.
 - **House rules.** Blocks, no way home without a capture, coming out on a 1, and more.
 - **Chat and quick reactions,** with a mute for each player.

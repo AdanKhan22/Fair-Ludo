@@ -21,7 +21,7 @@ const two = (d) => `<path class="rim" d="${d}"/>`, SKIN = {
 export const token = (colour, skin = 'plain') => `<svg viewBox="-10 -10 20 20" aria-hidden="true">${SKIN[skin] ?? SKIN.plain}<g class="mark">${MARK[colour]}</g></svg>`;
 
 export class Board {
-  constructor(el, tap) { this.el = el; this.tap = tap; this.turns = 0; this.pieces = new Map(); this.still = matchMedia('(prefers-reduced-motion: reduce)'); }
+  constructor(el, tap) { this.el = el; this.tap = tap; this.turns = 0; this.pieces = new Map(); this.where = new Map(); this.still = matchMedia('(prefers-reduced-motion: reduce)'); }
 
   // Where a piece stands, as row and column on the 15 by 15 board.
   spot(colour, at, p) {
@@ -34,7 +34,7 @@ export class Board {
   }
 
   setup(colours, mine, count, names, skins = []) {
-    this.colours = colours; this.count = count; this.turns = (3 - (mine >= 0 ? colours[mine] : 3) + 4) % 4;
+    this.colours = colours; this.count = count; this.skins = skins; this.where.clear(); this.turns = (3 - (mine >= 0 ? colours[mine] : 3) + 4) % 4;
     const box = ([r, c], cls, extra = '') => `<rect class="${cls}" x="${c * 10 + 0.45}" y="${r * 10 + 0.45}" width="9.100" height="9.100" rx="1.900"/>${extra}`, at = (cell) => turnCw(cell, this.turns);
     const star = ([r, c]) => `<path class="star" d="M0-3 .9-1.100 3-.9 1.400.5 1.900 2.700 0 1.500-1.900 2.700-1.400.5-3-.9-.9-1.100z" transform="translate(${c * 10 + 5} ${r * 10 + 5})"/>`;
     let svg = TRACK.map((cell, i) => { const s = i % 13 === 0 ? i / 13 : -1; return box(at(cell), s >= 0 ? `c${s}` : 'cell', SAFE.has(i) && s < 0 ? star(at(cell)) : ''); }).join('');
@@ -59,6 +59,19 @@ export class Board {
     });
     this.names(names);
   }
+  // The same board as plain facts, for the kill cam to build in 3D.
+  model() {
+    const at = (cell) => turnCw(cell, this.turns), cells = TRACK.map((cell, i) => ({ at: at(cell), colour: i % 13 === 0 ? i / 13 : -1, star: SAFE.has(i) && i % 13 !== 0 })), yards = [], wells = [], sides = [];
+    for (let k = 0; k < 4; k++) {
+      for (let i = 1; i < 6; i++) cells.push({ at: at(turnCw([7, i], k)), colour: k });
+      const used = this.colours.includes(k); yards.push({ at: at(turnCw([2.5, 2.5], k)), colour: used ? k : -1 }); sides[(k + this.turns) % 4] = k;
+      if (used) wells.push(...(this.count === 2 ? PAIR : YARD).map((s) => at(turnCw(s, k))));
+    }
+    const box = this.el.getBoundingClientRect();
+    return { cells, yards, wells, sides, box: { x: box.x + box.width / 2, y: box.y + box.height / 2, w: box.width }, pieces: [...this.where].map(([key, w]) => { const [s, p] = key.split('.').map(Number); return { s, p, ...w, colour: this.colours[s], skin: this.skins[s] }; }) };
+  }
+  // Moves things without showing it, while the kill cam covers the board.
+  quietly(job) { this.el.classList.add('still'); job(); this.el.offsetWidth; this.el.classList.remove('still'); }
   gem(sq) {
     const el = this.el.querySelector('.gem'), on = sq !== null && sq !== undefined; if (on) { const [r, c] = turnCw(TRACK[sq], this.turns); el.style.left = `${(c + 0.5) / 15 * 100}%`; el.style.top = `${(r + 0.5) / 15 * 100}%`; }
     el.hidden = !on;
@@ -77,6 +90,7 @@ export class Board {
     const b = this.pieces.get(`${s}.${p}`), [r, c] = this.spot(this.colours[s], at, p), [i, n] = crowd;
     const a = (i / n) * 2 * Math.PI - Math.PI / 2, off = n > 1 ? 0.2 : 0;
     b.style.left = `${(c + 0.5 + Math.cos(a) * off) / 15 * 100}%`; b.style.top = `${(r + 0.5 + Math.sin(a) * off) / 15 * 100}%`;
+    this.where.set(`${s}.${p}`, { r: r + Math.sin(a) * off, c: c + Math.cos(a) * off, size: at === HOME ? 0.62 : n > 1 ? 0.8 : 1 });
     b.style.setProperty('--size', at === HOME ? 0.62 : n > 1 ? 0.8 : 1); b.style.zIndex = 10 + Math.round(r) + i;
   }
   show(g, live = [], act = false) {

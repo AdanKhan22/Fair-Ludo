@@ -39,14 +39,27 @@ function earn(m) { // works from the whole game, so nothing is lost or paid twic
 // ---------- the kill cam ----------
 let camera, showing; const calm = matchMedia('(prefers-reduced-motion: reduce)'), camOn = () => keep.get('cam') ?? !calm.matches, lens = () => (camera ??= import('./cam.js').catch(() => null));
 const LINES = { hammer: ['flattened', ''], foot: ['stepped on', ''], lightning: ['fried', ''], meteor: ['blew up', ''], hole: ['sent', ' into a black hole'] };
-async function film(make, before, after, cue = () => {}) {
-  const c = await Promise.race([lens(), nap(2500)]), el = $('#cam'); if (!c || showing) return;
-  const stop = new AbortController(); showing = stop; $('#camsay').textContent = before; el.showModal(); el.addEventListener('close', () => stop.abort(), { once: true });
-  try { await c.play($('canvas', el), make(c), { stop: stop.signal, cue: () => { cue(); $('#camsay').textContent = after; } }); } catch (e) { console.warn('No 3D here', e.message); camera = Promise.resolve(null); }
-  showing = null; if (el.open) el.close();
+const ink = (k) => getComputedStyle(document.documentElement).getPropertyValue(`--${k}`).trim(), inks = () => ({ cell: ink('cell'), mute: ink('mute'), c: [0, 1, 2, 3].map((k) => ink(`c${k}`)) });
+async function film(make, words, { cover = () => {}, bang = boom } = {}) {
+  const c = await Promise.race([lens(), nap(2500)]), el = $('#cam'); if (!c || showing) return false;
+  const stop = new AbortController(), paint = inks(), canvas = $('canvas', el), say = $('#camsay'); showing = stop; let ok = true; say.textContent = ''; say.className = '';
+  try {
+    const it = make(c, paint); c.draw(canvas, it, 0, ink('bg')); // the first picture looks just like the board under it
+    el.className = ''; el.showModal(); el.addEventListener('close', () => stop.abort(), { once: true }); setTimeout(() => { cover(); if (showing === stop) body.classList.add('filming'); }, 150);
+    await c.play(canvas, it, { stop: stop.signal, paper: ink('bg'), cue: (k) => (k === 'hit' ? bang() : knock(420, 0.035, 0.09)), say: (n) => { if (words[n]) say.textContent = words[n]; say.className = words[n] ? 'on' : ''; } }); cover();
+  } catch (e) { console.warn('No 3D here', e.message); camera = Promise.resolve(null); ok = false; }
+  body.classList.remove('filming'); if (el.open) { el.className = 'out'; await nap(170); el.close(); } showing = null; return ok;
 }
-const killing = (by, whom, a, v, finish, far) => film((c) => c.kill({ attacker: a, victim: v, finish }), `${far} steps from home`, `${by} ${LINES[finish][0]} ${whom}${LINES[finish][1]}`, () => { boom(); navigator.vibrate?.([60, 40, 120]); });
-const dancing = (winners, text) => film((c) => c.party({ winners }), text, text);
+const killing = (by, whom, move, model, finish, far, cover) => film((c, paint) => c.kill({ model, paint, move, finish }), [`${far} steps from home`, `${by} ${LINES[finish][0]} ${whom}${LINES[finish][1]}`], { cover, bang: () => { boom(); navigator.vibrate?.([60, 40, 120]); } });
+const dancing = (winners, text, model) => film((c, paint) => c.party({ model, paint, winners }), [text, text], { bang: chime });
+// For the shop: the same thing on a board made up for it.
+function practice(dance) {
+  const g = rules.start(4), b = new Board(document.createElement('div'), () => {}), spot = (s, at, p) => b.spot(g.colours[s], at, p);
+  g.at = [dance ? [56, 56, 56, 56] : [14, 7, -1, 56], [30, -1, -1, 3], [44, 4, -1, -1], [47, -1, 9, 20]]; b.setup(g.colours, 0, 4, [], [purse.wear.piece, 'cat', 'plain', 'robot']); b.show(g); // yellow's 44 is square 18
+  return { model: { ...b.model(), box: { x: innerWidth / 2, y: innerHeight / 2, w: Math.min(innerWidth, innerHeight) * 0.92 } }, move: { s: 0, p: 0, path: [14, 15, 16, 17, 18].map((k) => spot(0, k, 0)), hits: [{ s: 2, p: 0, home: spot(2, -1, 0) }] } };
+}
+const rehearse = (kind, id) => { const { model, move } = practice(kind === 'dance'); return kind === 'dance' ? dancing([{ colour: 0, skin: purse.wear.piece, dance: id }], ITEMS.dance[id][0], model) : killing('You', 'Yellow', move, model, id, rules.HOME - 44); };
+let warmed; const warm = () => { if (warmed) return; warmed = true; setTimeout(async () => { const c = await lens(); if (!c || showing) return; try { const { model, move } = practice(); await c.warm($('#cam canvas'), ['hammer', 'meteor'].map((finish) => c.kill({ model, move, finish, paint: inks() }))); } catch { /* it still works, only slower */ } }, 1200); };
 
 // ---------- the die ----------
 const PIPS = { 1: [4], 2: [2, 6], 3: [2, 4, 6], 4: [1, 2, 6, 7], 5: [1, 2, 4, 6, 7], 6: [1, 2, 3, 5, 6, 7] }, FACE = { 1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180] };
@@ -140,8 +153,8 @@ async function show(m) {
   const names = m.seats.map((s) => s.name), skins = m.seats.map((x) => x.wear?.piece), s = JSON.stringify([m.me, names, skins, m.pieces, !!m.mine, m.rules]);
   if (s !== shape) { shape = s; board.setup(colours(m), m.mine ? 0 : m.me, m.pieces, names.map((n, i) => (partner(m, i) ? `${n} (partner)` : n)), skins); board.show(was?.game?.at.length === m.game.at.length && m.ev.length ? was.game : m.game); }
   if (table.verify) await table.verify(m);
-  body.className = 'game'; if (camOn()) lens();
-  if (m.ev.length && jobs < 4 && !document.hidden) for (const e of m.ev) await act(m, e);
+  if (!body.classList.contains('game')) body.className = 'game'; if (camOn()) warm();
+  if (m.ev.length && jobs < 4 && !document.hidden) for (const e of m.ev) { if (e.is === 'move' && await scene(m, e)) continue; if (!(e.is === 'hit' && m.filmed)) await act(m, e); }
   else { face(m.game.die); if (m.ev.length) note = tellOf(m, m.ev); }
   paint(m);
 }
@@ -160,10 +173,17 @@ async function act(m, e) {
   if (e.is === 'roll') { tint(m, e.seat); face(e.v, true); rattle(); await nap(board.still.matches ? 250 : 880); note = tellOf(m, [e]); $('#turn').textContent = note; $('#hint').textContent = ''; }
   if (e.is === 'move') await board.walk(e.seat, e.p, e.from, e.to, () => knock(420, 0.035, 0.07));
   if (e.is === 'hit') {
-    if (e.big && !m.filmed && camOn() && !box.open) { m.filmed = true; const look = (s) => ({ colour: hue(m, s), skin: m.seats[s].wear?.piece }), who = (s, end) => (isMe(m, s) ? end : m.seats[s].name); await killing(who(e.seat, 'You'), who(e.whose, 'you'), look(e.own), look(e.whose), m.seats[e.seat].wear?.cam ?? 'hammer', rules.HOME - e.from); }
     knock(160, 0.2, 0.2); if (isMe(m, e.whose)) navigator.vibrate?.(80); await board.back(e.whose, e.p); }
   if (e.is === 'gem') { board.gem(null); if (isMe(m, e.seat)) chime(); note = tellOf(m, [e]); $('#hint').textContent = note; await nap(450); }
   if (e.is === 'three' || e.is === 'stuck' || e.is === 'hit') { note = tellOf(m, [e]); $('#hint').textContent = e.is === 'stuck' ? 'No piece can move' : e.is === 'three' ? 'Three sixes in a row, so the turn is lost' : note; if (e.is !== 'hit') await nap(900); }
+}
+// A capture close to home isn't shown on the flat board: the board itself stands up for it.
+async function scene(m, e) {
+  const hits = m.ev.filter((h) => h.is === 'hit'), big = hits.find((h) => h.big); if (!big || !camOn() || box.open) return false;
+  const spot = (s, at, p) => board.spot(hue(m, s), at, p), who = (s, end) => (isMe(m, s) ? end : m.seats[s].name), path = []; for (let k = e.from; k <= e.to; k++) path.push(spot(e.seat, k, e.p));
+  const cover = () => board.quietly(() => { board.put(e.seat, e.p, e.to); hits.forEach((h) => board.put(h.whose, h.p, -1)); });
+  m.filmed = await killing(who(big.seat, 'You'), who(big.whose, 'you'), { s: e.seat, p: e.p, path, hits: [big, ...hits.filter((h) => h !== big)].map((h) => ({ s: h.whose, p: h.p, home: spot(h.whose, -1, h.p) })) }, board.model(), m.seats[big.seat].wear?.cam ?? 'hammer', rules.HOME - big.from, cover);
+  if (m.filmed) { cover(); note = tellOf(m, [big]); $('#hint').textContent = note; } return m.filmed;
 }
 const tint = (m, s) => { $('#die').className = `c${hue(m, s)}`; $('#die').dataset.skin = m.seats[s].wear?.die ?? 'glass'; };
 
@@ -262,7 +282,7 @@ const lost = () => { history.replaceState(null, '', '/'); home('That room doesnâ
 const box = $('#box'), open = (html, acts = '<button type="button" class="main" data-shut>Close</button>') => { box.innerHTML = `${html}<div class="acts">${acts}</div>`; if (!box.open) box.showModal(); box.scrollTop = 0; };
 async function finish(m) {
   knock(660, 0.3, 0.15); const g = m.game, t = g.rules.teams, top = t ? g.done.slice(0, 2) : g.done.slice(0, 1), look = (s) => ({ colour: hue(m, s), skin: m.seats[s].wear?.piece, dance: m.seats[s].wear?.dance });
-  await nap(600); if (now !== m) return; if (camOn() && !document.hidden) await dancing(top.map(look), winner(m)); if (now !== m) return;
+  await nap(600); if (now !== m) return; if (camOn() && !document.hidden) await dancing(top.map(look), winner(m), board.model()); if (now !== m) return;
   const got = purse.paid[m.fair?.tip ?? m.key]?.n;
   open(`<h2 id="boxtitle">${esc(winner(m))}</h2><ol class="places">${g.done.map((s, i) => `<li><i class="c${hue(m, s)}"></i>${esc(m.seats[s].name)}<small>${t ? (i < 2 ? 'Winner' : '') : ['First', 'Second', 'Third', 'Fourth'][i]}</small></li>`).join('')}</ol>${got ? `<p class="got">${GEM}You earned ${got} gems in this game</p>` : ''}${m.mine ? '' : `<p class="note">${proof.ok ? `This device checked all ${m.rolls.length} rolls. Every one was honest.` : esc(proof.why)}</p>`}`, `${m.me >= 0 ? '<button type="button" class="main" data-again>Play again</button>' : ''}<button type="button" data-dice>See the dice</button><button type="button" class="quiet" data-leave>Leave</button>`);
 }
@@ -334,7 +354,7 @@ document.addEventListener('click', async (e) => {
   else if (b.id === 'skip') $('#cam').close();
   else if (d.kind) { shop(d.kind); $(`[data-kind="${d.kind}"]`, box).focus(); }
   else if (d.get) get(d.get);
-  else if (d.watch) { const c = [0, 2]; if (shop.kind === 'cam') killing('You', 'Computer', { colour: c[0], skin: purse.wear.piece }, { colour: c[1], skin: 'plain' }, d.watch, 6); else dancing([{ colour: 0, skin: purse.wear.piece, dance: d.watch }], ITEMS.dance[d.watch][0]); }
+  else if (d.watch) rehearse(shop.kind, d.watch);
   else if ('camera' in d) { keep.set('cam', !camOn()); shop('cam'); $('[data-camera]', box).focus(); }
   else if ('copycode' in d) { try { await navigator.clipboard.writeText(codeOf()); shop(shop.kind, 'Copied. Paste it here on your other device.'); } catch { $('#paste').value = codeOf(); $('#paste').select(); } }
   else if (d.face) table.send({ t: 'react', face: d.face });

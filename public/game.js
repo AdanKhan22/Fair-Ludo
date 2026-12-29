@@ -107,7 +107,7 @@ export const worth = (g, s, tasks = true) => {
 };
 
 // How long a screen takes to show all this, so nobody's time runs out while they watch.
-export const CAM = 4600;
+export const CAM = 5600;
 export const time = (ev) => ev.reduce((t, e) => t + (e.is === 'roll' ? 1000 : e.is === 'move' ? 150 * Math.max(1, e.to - e.from) + 200 : e.is === 'hit' ? 450 : e.is === 'gem' ? 500 : e.is === 'drop' ? 0 : 900), 0) + (ev.some((e) => e.big) ? CAM + 400 : 0);
 
 // How near an enemy is behind a square, for the computer player.
