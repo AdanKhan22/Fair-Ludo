@@ -38,7 +38,7 @@ function earn(m) { // works from the whole game, so nothing is lost or paid twic
 
 // ---------- the kill cam ----------
 let camera, showing; const calm = matchMedia('(prefers-reduced-motion: reduce)'), camOn = () => keep.get('cam') ?? !calm.matches, lens = () => (camera ??= import('./cam.js').catch(() => null));
-const LINES = { hammer: ['flattened', ''], foot: ['stepped on', ''], lightning: ['fried', ''], meteor: ['blew up', ''], hole: ['sent', ' into a black hole'] };
+const LINES = { shatter: ['shattered', ''], melt: ['melted', ''], sink: ['sank', ''], sand: ['turned', ' to sand'], weightless: ['took', ' apart'] };
 const ink = (k) => getComputedStyle(document.documentElement).getPropertyValue(`--${k}`).trim(), inks = () => ({ cell: ink('cell'), mute: ink('mute'), c: [0, 1, 2, 3].map((k) => ink(`c${k}`)) });
 async function film(make, words, { cover = () => {}, bang = boom } = {}) {
   const c = await Promise.race([lens(), nap(2500)]), el = $('#cam'); if (!c || showing) return false;
@@ -59,7 +59,7 @@ function practice(dance) {
   return { model: { ...b.model(), box: { x: innerWidth / 2, y: innerHeight / 2, w: Math.min(innerWidth, innerHeight) * 0.92 } }, move: { s: 0, p: 0, path: [14, 15, 16, 17, 18].map((k) => spot(0, k, 0)), hits: [{ s: 2, p: 0, home: spot(2, -1, 0) }] } };
 }
 const rehearse = (kind, id) => { const { model, move } = practice(kind === 'dance'); return kind === 'dance' ? dancing([{ colour: 0, skin: purse.wear.piece, dance: id }], ITEMS.dance[id][0], model) : killing('You', 'Yellow', move, model, id, rules.HOME - 44); };
-let warmed; const warm = () => { if (warmed) return; warmed = true; setTimeout(async () => { const c = await lens(); if (!c || showing) return; try { const { model, move } = practice(); await c.warm($('#cam canvas'), ['hammer', 'meteor'].map((finish) => c.kill({ model, move, finish, paint: inks() }))); } catch { /* it still works, only slower */ } }, 1200); };
+let warmed; const warm = () => { if (warmed) return; warmed = true; setTimeout(async () => { const c = await lens(); if (!c || showing) return; try { const { model, move } = practice(); await c.warm($('#cam canvas'), ['shatter', 'sand'].map((finish) => c.kill({ model, move, finish, paint: inks() }))); } catch { /* it still works, only slower */ } }, 1200); };
 
 // ---------- the die ----------
 const PIPS = { 1: [4], 2: [2, 6], 3: [2, 4, 6], 4: [1, 2, 6, 7], 5: [1, 2, 4, 6, 7], 6: [1, 2, 3, 5, 6, 7] }, FACE = { 1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180] };
@@ -182,7 +182,7 @@ async function scene(m, e) {
   const hits = m.ev.filter((h) => h.is === 'hit'), big = hits.find((h) => h.big); if (!big || !camOn() || box.open) return false;
   const spot = (s, at, p) => board.spot(hue(m, s), at, p), who = (s, end) => (isMe(m, s) ? end : m.seats[s].name), path = []; for (let k = e.from; k <= e.to; k++) path.push(spot(e.seat, k, e.p));
   const cover = () => board.quietly(() => { board.put(e.seat, e.p, e.to); hits.forEach((h) => board.put(h.whose, h.p, -1)); });
-  m.filmed = await killing(who(big.seat, 'You'), who(big.whose, 'you'), { s: e.seat, p: e.p, path, hits: [big, ...hits.filter((h) => h !== big)].map((h) => ({ s: h.whose, p: h.p, home: spot(h.whose, -1, h.p) })) }, board.model(), m.seats[big.seat].wear?.cam ?? 'hammer', rules.HOME - big.from, cover);
+  m.filmed = await killing(who(big.seat, 'You'), who(big.whose, 'you'), { s: e.seat, p: e.p, path, hits: [big, ...hits.filter((h) => h !== big)].map((h) => ({ s: h.whose, p: h.p, home: spot(h.whose, -1, h.p) })) }, board.model(), m.seats[big.seat].wear?.cam ?? 'shatter', rules.HOME - big.from, cover);
   if (m.filmed) { cover(); note = tellOf(m, [big]); $('#hint').textContent = note; } return m.filmed;
 }
 const tint = (m, s) => { $('#die').className = `c${hue(m, s)}`; $('#die').dataset.skin = m.seats[s].wear?.die ?? 'glass'; };

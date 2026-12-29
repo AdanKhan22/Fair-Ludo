@@ -104,4 +104,4 @@ test('captures close to home, revenge, tasks and gems are counted once', () => {
   const d = ruled([[1, 20], [0, 0]], {}); assert.deepEqual(drop(d, 0.5), []); d.rolls = 4; const [e] = drop(d, 0.5); assert.ok(!SAFE.has(e.sq)); assert.deepEqual(drop(d, 0.5), []); d.gem = 4; roll(d, 3); assert.equal(move(d, 0).at(-1).is, 'gem'); assert.equal(d.gem, null); assert.equal(d.tally[0].gem, 1);
   for (let i = 0; i < 300; i++) { const w = whole(start(4, 4, 0, { teams: i % 2 === 0 }, i * 99)); assert.ok(w.tasks.every((t) => new Set(t).size === 3)); for (let s = 0; s < 4; s++) assert.ok(worth(w, s) >= 10 && worth(w, s) < 250); }
 });
-test('looks can only be ones that exist', () => { assert.deepEqual(dress({ cam: 'hole', die: 'constructor', piece: 5 }), { ...WORN, cam: 'hole' }); assert.deepEqual(dress(null), WORN); });
+test('looks can only be ones that exist', () => { assert.deepEqual(dress({ cam: 'sand', die: 'constructor', piece: 5 }), { ...WORN, cam: 'sand' }); assert.deepEqual(dress(null), WORN); });

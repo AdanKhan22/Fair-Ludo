@@ -6,7 +6,7 @@
 
 ![A team game: the dice, quick reactions, chat, your tasks, and the board](docs/fair-ludo.jpg)
 
-![The kill cam: the flat board stands up, a piece is hit by a meteor on its own square, and the board lies flat again](docs/kill-cam.gif)
+![The kill cam: the flat board stands up, a piece shatters on its own square, and the board lies flat again](docs/kill-cam.gif)
 
 ## What it does
 

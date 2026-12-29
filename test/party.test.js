@@ -20,8 +20,8 @@ async function join(code, name, more = {}) {
 const names = (p) => p.now.seats.map((s) => s.name);
 
 test('teams fill up with computers, friends take over from them, and pairs can be mixed', async () => {
-  const code = await make(), a = await join(code, 'A', { wear: { cam: 'meteor', die: 'nope' } }); a.say({ t: 'rule', rule: 'teams', on: true }); a.say({ t: 'rule', rule: 'gate', on: true }); a.say({ t: 'rule', rule: '__proto__', on: true });
-  await a.until((m) => m.rules?.gate); assert.deepEqual(names(a), ['A', 'Computer', 'Computer 2', 'Computer 3']); assert.deepEqual(a.now.seats[0].wear, { cam: 'meteor', die: 'glass', piece: 'plain', dance: 'hop' });
+  const code = await make(), a = await join(code, 'A', { wear: { cam: 'sand', die: 'nope' } }); a.say({ t: 'rule', rule: 'teams', on: true }); a.say({ t: 'rule', rule: 'gate', on: true }); a.say({ t: 'rule', rule: '__proto__', on: true });
+  await a.until((m) => m.rules?.gate); assert.deepEqual(names(a), ['A', 'Computer', 'Computer 2', 'Computer 3']); assert.deepEqual(a.now.seats[0].wear, { cam: 'sand', die: 'glass', piece: 'plain', dance: 'wave' });
   const b = await join(code, 'B'); assert.deepEqual(names(b), ['A', 'B', 'Computer 2', 'Computer 3']); b.say({ t: 'rule', rule: 'gate', on: false }); b.say({ t: 'mix' });
   a.say({ t: 'mix' }); await a.until((m) => m.seats?.[3]?.name === 'B'); a.say({ t: 'mix' }); await a.until((m) => m.seats?.[2]?.name === 'B'); assert.equal(a.now.rules.gate, true);
   a.say({ t: 'out', seat: 1 }); a.say({ t: 'start' }); const m = await b.until((x) => x.stage === 'play'); assert.ok(m.game.rules.teams && m.game.rules.gate); assert.equal(m.seats.length, 4); assert.equal(m.game.tasks[0].length, 3);
