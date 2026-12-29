@@ -4,12 +4,19 @@
 
 **[Play Fair Ludo](https://fair-ludo.opensprint.workers.dev)**
 
-![A Fair Ludo game: a see-through green dice, whose turn it is, and the board](docs/fair-ludo.jpg)
+![A team game: the dice, quick reactions, chat, your tasks, and the board](docs/fair-ludo.jpg)
+
+![The kill cam: a piece is flattened by a hammer, and another is hit by a meteor](docs/kill-cam.gif)
 
 ## What it does
 
 - **Send a link and play.** Two to four players, on any phone or computer. Empty seats can go to the computer.
 - **Dice nobody can fix.** Every phone helps decide the rolls and checks each one as it lands. Tap the tick to see every number, and who got how many sixes.
+- **Kill cam.** Capture a piece within 15 steps of home and everyone watches it happen in 3D. You can turn it off.
+- **Teams, 2 vs 2.** Partners sit opposite each other, and once your pieces are home you roll for your partner.
+- **House rules.** Blocks, no way home without a capture, coming out on a 1, and more.
+- **Chat and quick reactions,** with a mute for each player.
+- **Gems, with nothing to pay for.** Earn them from small tasks and by landing on them. They only buy looks: kill cams, dice, pieces and victory dances.
 - **One phone is enough.** Pass it around, or play the computer. Both work offline after the first visit.
 - **Quick games.** Two pieces each instead of four.
 - **Nobody gets stuck.** If someone's connection drops, the computer moves for them until they're back.
@@ -34,11 +41,15 @@ npm run check fair-ludo-abc123.json
 
 ## The rules
 
-A six brings a piece out and gives another roll. Landing on someone sends all their pieces on that square back, and gives another roll. So does getting home, which needs the exact number. Stars and the coloured starting squares are safe. Three sixes in a row lose the turn. Each move has 30 seconds.
+A six brings a piece out and gives another roll. Landing on someone sends all their pieces on that square back, and gives another roll. So does getting home, which needs the exact number. Stars and the coloured starting squares are safe. Three sixes in a row lose the turn. Each move has 30 seconds. The host can change some of this with house rules.
+
+## Gems
+
+Gems are kept only in your browser, so clearing its data loses them. The shop has a code that moves them to another device. Because there are no accounts, someone could give themselves gems. All they'd get is looks. The server chooses where gems land on the board, and that isn't part of the dice check.
 
 ## Your privacy
 
-The server keeps the names you type and the game, and deletes a room about a day after the last person leaves. There are no accounts, cookies, ads or trackers. Anyone with the link can join or watch.
+The server keeps the names you type, the game and the last 40 chat messages, and deletes a room about a day after the last person leaves. There are no accounts, cookies, ads or trackers. Anyone with the link can join or watch.
 
 ## Run it
 
@@ -57,9 +68,12 @@ Open http://localhost:8792. Run the tests with `npm test`. To put your own copy 
 | `public/fair.js` | The dice, and checking them |
 | `src/worker.js` | The rooms |
 | `public/board.js` | The board and the pieces |
+| `public/cam.js` | The kill cam and the victory dance |
+| `public/shop.js` | What gems can buy |
+| `public/three.js` | The parts of three.js the kill cam uses, packed by `npm run build:3d` |
 | `public/app.js` | The pages |
 | `public/line.js` | The connection, with a way around networks that block WebSockets |
 
 ## Credit
 
-Font: [Geist](https://vercel.com/font), [SIL Open Font License](public/fonts/OFL.txt). Ludo is a traditional game. This isn't connected to any other Ludo app. Code: [MIT](LICENSE).
+3D: [three.js](https://threejs.org), [MIT](https://github.com/mrdoob/three.js/blob/dev/LICENSE). Font: [Geist](https://vercel.com/font), [SIL Open Font License](public/fonts/OFL.txt). Ludo is a traditional game. This isn't connected to any other Ludo app. Code: [MIT](LICENSE).

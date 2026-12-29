@@ -1,7 +1,8 @@
-import { Board, NAMES } from './board.js';
+import { Board, GEM, NAMES, token } from './board.js';
 import * as rules from './game.js';
 import { check, die as work, hex, mix, plain, print, rand } from './fair.js';
 import { open as dial } from './line.js';
+import { ITEMS, REACTIONS, WORN, dress, surprise } from './shop.js';
 
 const $ = (s, el = document) => el.querySelector(s), body = document.body;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -16,7 +17,36 @@ function knock(f, long = 0.05, vol = 0.12) {
   try { air ??= new AudioContext(); const o = air.createOscillator(), v = air.createGain(), t = air.currentTime; o.type = 'triangle'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f / 2, t + long); v.gain.setValueAtTime(vol, t); v.gain.exponentialRampToValueAtTime(0.001, t + long); o.connect(v).connect(air.destination); o.start(); o.stop(t + long); } catch { /* no sound here */ }
 }
 const rattle = () => [0, 90, 170, 300, 480].forEach((t, i) => setTimeout(knock, t, 900 - i * 90, 0.04));
-const setSound = () => { $('#sound').textContent = loud ? 'Sound on' : 'Sound off'; $('#sound').ariaPressed = loud; };
+function boom() { // the blow in the kill cam
+  if (!loud || document.hidden) return; knock(150, 0.7, 0.4);
+  try { const n = air.sampleRate * 0.6, b = air.createBuffer(1, n, air.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 4; const s = air.createBufferSource(), f = air.createBiquadFilter(), v = air.createGain(); s.buffer = b; f.type = 'lowpass'; f.frequency.value = 900; v.gain.value = 0.35; s.connect(f).connect(v).connect(air.destination); s.start(); } catch { /* no sound here */ }
+}
+const chime = () => [880, 1320].forEach((f, i) => setTimeout(knock, i * 90, f, 0.16, 0.08));
+const setSound = () => { $('#sound').innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/>${loud ? '<path d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.700 7.700 0 0 1 0 11"/>' : '<path d="M16 9.500l5 5M21 9.500l-5 5"/>'}</svg>`; $('#sound').ariaPressed = loud; $('#sound').title = loud ? 'Sound on' : 'Sound off'; };
+
+// ---------- gems: kept on this device, and only for looks ----------
+const purse = { gems: 0, own: [], paid: {}, ...keep.get('purse') }; purse.wear = dress(purse.wear);
+const owns = (k, id) => ITEMS[k][id][1] === 0 || purse.own.includes(`${k}.${id}`), stash = () => { keep.set('purse', purse); $('#gems').innerHTML = `${GEM}<span>${purse.gems}</span>`; $('#gems').ariaLabel = `${purse.gems} gems. Open the shop`; };
+const mySeats = (m) => m.mine ?? (m.me >= 0 ? [m.me] : []);
+function earn(m) { // works from the whole game, so nothing is lost or paid twice
+  const key = m.fair?.tip ?? m.key, mine = mySeats(m), alone = mine.length === 1; if (!key || !mine.length || !m.game?.tally) return;
+  const total = Math.max(...mine.map((s) => rules.worth(m.game, s, alone))), was = purse.paid[key] ?? { n: 0, done: [] }, more = total - was.n; if (more <= 0) return;
+  const done = alone ? m.game.tasks[mine[0]].filter((k) => m.game.tally[mine[0]][rules.TASKS[k][1]] >= rules.TASKS[k][2]) : [], fresh = done.filter((k) => !was.done.includes(k));
+  delete purse.paid[key]; purse.paid = Object.fromEntries([...Object.entries(purse.paid).slice(-11), [key, { n: total, done }]]); purse.gems += more; stash(); chime();
+  toast(`${fresh.length ? `Task done: ${rules.TASKS[fresh[0]][0].toLowerCase()}. ` : ''}+${more} gems`);
+}
+
+// ---------- the kill cam ----------
+let camera, showing; const calm = matchMedia('(prefers-reduced-motion: reduce)'), camOn = () => keep.get('cam') ?? !calm.matches, lens = () => (camera ??= import('./cam.js').catch(() => null));
+const LINES = { hammer: ['flattened', ''], foot: ['stepped on', ''], lightning: ['fried', ''], meteor: ['blew up', ''], hole: ['sent', ' into a black hole'] };
+async function film(make, before, after, cue = () => {}) {
+  const c = await Promise.race([lens(), nap(2500)]), el = $('#cam'); if (!c || showing) return;
+  const stop = new AbortController(); showing = stop; $('#camsay').textContent = before; el.showModal(); el.addEventListener('close', () => stop.abort(), { once: true });
+  try { await c.play($('canvas', el), make(c), { stop: stop.signal, cue: () => { cue(); $('#camsay').textContent = after; } }); } catch (e) { console.warn('No 3D here', e.message); camera = Promise.resolve(null); }
+  showing = null; if (el.open) el.close();
+}
+const killing = (by, whom, a, v, finish, far) => film((c) => c.kill({ attacker: a, victim: v, finish }), `${far} steps from home`, `${by} ${LINES[finish][0]} ${whom}${LINES[finish][1]}`, () => { boom(); navigator.vibrate?.([60, 40, 120]); });
+const dancing = (winners, text) => film((c) => c.party({ winners }), text, text);
 
 // ---------- the die ----------
 const PIPS = { 1: [4], 2: [2, 6], 3: [2, 4, 6], 4: [1, 2, 6, 7], 5: [1, 2, 4, 6, 7], 6: [1, 2, 3, 5, 6, 7] }, FACE = { 1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180] };
@@ -41,8 +71,8 @@ class Online { // the server keeps the game; this phone checks the dice
   }
   join() {
     const line = this.line = dial(`/api/room/${this.code}`);
-    line.onopen = () => { this.tries = 0; clearInterval(this.beat); this.beat = setInterval(() => line.readyState === 1 && line.send('ping'), 25e3); this.send({ t: 'hello', id: this.id, ...(this.name && { name: this.name }) }); };
-    line.onmessage = async (e) => { if (e.data === 'pong' || e.data === 'beat') return; const m = JSON.parse(e.data); if (table !== this) return; if (m.t === 'none') { this.close(); return lost(); } this.lost = false; await this.dice(m); hear(m); };
+    line.onopen = () => { this.tries = 0; clearInterval(this.beat); this.beat = setInterval(() => line.readyState === 1 && line.send('ping'), 25e3); this.send({ t: 'hello', id: this.id, wear: purse.wear, ...(this.name && { name: this.name }) }); };
+    line.onmessage = async (e) => { if (e.data === 'pong' || e.data === 'beat') return; const m = JSON.parse(e.data); if (table !== this) return; if (m.t === 'none') { this.close(); return lost(); } if (m.t !== 'room') return chatter(m); this.lost = false; await this.dice(m); hear(m); };
     line.onclose = () => { clearInterval(this.beat); if (this.over) return; this.lost = true; if (now) paint(now); setTimeout(() => !this.over && this.join(), Math.min(8000, 500 * 2 ** this.tries++)); };
   }
   send(m) { if (this.line.readyState === 1) this.line.send(JSON.stringify(m)); }
@@ -73,16 +103,21 @@ class Online { // the server keeps the game; this phone checks the dice
 
 class Here { // one phone, or against the computer. No internet needed.
   constructor(m) { this.m = m; setTimeout(() => this.tell([]), 0); }
-  static fresh(players, bots, pieces) { const seats = Array.from({ length: players }, (_, s) => ({ name: s >= players - bots ? 'Computer' : bots && players - bots === 1 ? 'You' : NAMES[rules.COLOURS[players][s]], bot: s >= players - bots, on: true })); return { t: 'room', stage: 'play', seats, mine: seats.flatMap((s, i) => (s.bot ? [] : [i])), me: 0, pieces, rolls: '', by: '', game: rules.start(players, pieces, rand(1)[0] % players) }; }
+  static fresh(players, bots, pieces, house) {
+    const seats = Array.from({ length: players }, (_, s) => { const bot = s >= players - bots; return { no: s, wear: bot ? surprise() : purse.wear, name: bot ? (bots > 1 ? `Computer ${s - (players - bots) + 1}` : 'Computer') : bots && players - bots === 1 ? 'You' : NAMES[rules.COLOURS[players][s]], bot, on: true }; });
+    return { t: 'room', stage: 'play', key: hex(rand(8)), seats, mine: seats.flatMap((s, i) => (s.bot ? [] : [i])), me: 0, pieces, rules: rules.tidy(house), rolls: '', by: '', game: rules.start(players, pieces, rand(1)[0] % players, rules.tidy(house), new DataView(rand(4).buffer).getUint32(0)) };
+  }
   send(m) {
     const g = this.m.game;
-    if (m.t === 'again') { this.m = Here.fresh(g.at.length, this.m.seats.filter((s) => s.bot).length, this.m.pieces); return this.tell([]); }
+    if (m.t === 'wear') { this.m.mine.forEach((s) => { this.m.seats[s].wear = m.wear; }); if (!jobs) this.tell([]); return; }
+    if (m.t === 'again') { this.going = false; this.m = Here.fresh(g.at.length, this.m.seats.filter((s) => s.bot).length, this.m.pieces, this.m.rules); return this.tell([]); }
     if (!this.m.mine.includes(g.turn) || jobs) return;
     this.act(m.t === 'roll' ? null : m.p);
   }
   act(p) {
     const g = this.m.game; let ev;
     if (p === null) { if (g.phase !== 'roll') return; const v = plain(); this.m.rolls += v; this.m.by += g.turn; ev = rules.roll(g, v); } else ev = rules.move(g, p);
+    ev.push(...rules.drop(g, rand(1)[0] / 256));
     if (g.phase === 'over') this.m.stage = 'over';
     this.tell(ev);
   }
@@ -90,6 +125,7 @@ class Here { // one phone, or against the computer. No internet needed.
     if (this.over) return;
     if (this.m.stage === 'over') keep.drop('here'); else keep.set('here', this.m);
     hear({ ...structuredClone(this.m), ev });
+    if (ev.length || !this.going) this.going = true; else return;
     if (this.m.stage === 'play' && this.m.seats[this.m.game.turn].bot) busy.then(() => nap(450)).then(() => !this.over && this.act(this.m.game.phase === 'roll' ? null : rules.pick(this.m.game)));
   }
   close() { this.over = true; }
@@ -101,45 +137,51 @@ async function show(m) {
   if (!table || (m.mine ? !(table instanceof Here) : table instanceof Here)) return;
   const was = now; now = m;
   if (m.stage === 'lobby' || m.stage === 'deal') { shape = ''; proof = { n: 0, ok: true }; return paint(m); }
-  const names = m.seats.map((s) => s.name), s = JSON.stringify([m.me, names, m.pieces, !!m.mine]);
-  if (s !== shape) { shape = s; board.setup(colours(m), m.mine ? 0 : m.me, m.pieces, names); board.show(was?.game?.at.length === m.game.at.length && m.ev.length ? was.game : m.game); }
+  const names = m.seats.map((s) => s.name), skins = m.seats.map((x) => x.wear?.piece), s = JSON.stringify([m.me, names, skins, m.pieces, !!m.mine, m.rules]);
+  if (s !== shape) { shape = s; board.setup(colours(m), m.mine ? 0 : m.me, m.pieces, names.map((n, i) => (partner(m, i) ? `${n} (partner)` : n)), skins); board.show(was?.game?.at.length === m.game.at.length && m.ev.length ? was.game : m.game); }
   if (table.verify) await table.verify(m);
-  body.className = 'game';
+  body.className = 'game'; if (camOn()) lens();
   if (m.ev.length && jobs < 4 && !document.hidden) for (const e of m.ev) await act(m, e);
   else { face(m.game.die); if (m.ev.length) note = tellOf(m, m.ev); }
   paint(m);
 }
 let note = '';
+const partner = (m, s) => { const mine = mySeats(m); return !!m.game?.rules.teams && mine.length === 1 && (mine[0] + 2) % 4 === s; };
 const tellOf = (m, ev) => {
   const who = (s) => (isMe(m, s) ? 'You' : m.seats[s].name), last = ev.findLast((e) => ['hit', 'done', 'three', 'stuck'].includes(e.is)), r = ev.find((e) => e.is === 'roll');
   if (last?.is === 'hit') return `${who(last.seat)} sent ${isMe(m, last.whose) ? 'you' : m.seats[last.whose].name} back`;
   if (last?.is === 'three') return `Three sixes in a row, so ${isMe(m, last.seat) ? 'your' : `${who(last.seat)}’s`} turn is lost`;
   if (last?.is === 'stuck') return `${who(last.seat)} rolled ${last.v} and can’t move`;
+  if (ev.some((e) => e.is === 'gem')) return `${who(ev.find((e) => e.is === 'gem').seat)} picked up a gem`;
   return r ? `${who(r.seat)} rolled ${r.v}` : note;
 };
 const isMe = (m, s) => (m.mine ? m.mine.length === 1 && m.mine[0] === s : m.me === s);
 async function act(m, e) {
-  if (e.is === 'roll') { tint(hue(m, e.seat)); $('#die').classList.remove('can'); face(e.v, true); rattle(); await nap(board.still.matches ? 250 : 880); note = tellOf(m, [e]); $('#turn').textContent = note; $('#hint').textContent = ''; }
+  if (e.is === 'roll') { tint(m, e.seat); face(e.v, true); rattle(); await nap(board.still.matches ? 250 : 880); note = tellOf(m, [e]); $('#turn').textContent = note; $('#hint').textContent = ''; }
   if (e.is === 'move') await board.walk(e.seat, e.p, e.from, e.to, () => knock(420, 0.035, 0.07));
-  if (e.is === 'hit') { knock(160, 0.2, 0.2); if (isMe(m, e.whose)) navigator.vibrate?.(80); await board.back(e.whose, e.p); }
+  if (e.is === 'hit') {
+    if (e.big && !m.filmed && camOn() && !box.open) { m.filmed = true; const look = (s) => ({ colour: hue(m, s), skin: m.seats[s].wear?.piece }), who = (s, end) => (isMe(m, s) ? end : m.seats[s].name); await killing(who(e.seat, 'You'), who(e.whose, 'you'), look(e.own), look(e.whose), m.seats[e.seat].wear?.cam ?? 'hammer', rules.HOME - e.from); }
+    knock(160, 0.2, 0.2); if (isMe(m, e.whose)) navigator.vibrate?.(80); await board.back(e.whose, e.p); }
+  if (e.is === 'gem') { board.gem(null); if (isMe(m, e.seat)) chime(); note = tellOf(m, [e]); $('#hint').textContent = note; await nap(450); }
   if (e.is === 'three' || e.is === 'stuck' || e.is === 'hit') { note = tellOf(m, [e]); $('#hint').textContent = e.is === 'stuck' ? 'No piece can move' : e.is === 'three' ? 'Three sixes in a row, so the turn is lost' : note; if (e.is !== 'hit') await nap(900); }
 }
-const tint = (c) => { $('#die').className = `c${c}`; };
+const tint = (m, s) => { $('#die').className = `c${hue(m, s)}`; $('#die').dataset.skin = m.seats[s].wear?.die ?? 'glass'; };
 
 // ---------- the page ----------
-const board = new Board($('#board'), (s, p) => { if (now?.stage === 'play' && myTurn(now) && now.game.turn === s) { table.send({ t: 'move', p }); board.show(now.game); } });
+const board = new Board($('#board'), (s, p) => { if (now?.stage === 'play' && myTurn(now) && rules.mover(now.game) === s) { table.send({ t: 'move', p }); board.show(now.game); } });
 let clock;
 function paint(m) {
   clearInterval(clock);
   const play = m.stage === 'play' || m.stage === 'over';
-  $('#play').hidden = !play;
+  $('#play').hidden = !play; $('#talk').hidden = !!m.mine; tasks(m);
   if (!play) return lobby(m);
   const g = m.game, mine = myTurn(m) && !jobs && !table.lost, over = m.stage === 'over', name = m.seats[g.turn].name, solo = m.mine?.length > 1;
-  body.className = 'game'; tint(hue(m, g.turn)); board.show(g, mine && g.phase === 'move' ? rules.options(g) : [], mine);
+  body.className = 'game'; tint(m, g.turn); board.show(g, mine && g.phase === 'move' ? rules.options(g) : [], mine);
   document.querySelectorAll('.names span').forEach((el) => el.classList.toggle('dark', hue(m, +el.dataset.seat) === 2));
   const roll = mine && g.phase === 'roll'; $('#die').classList.toggle('can', roll); $('#die').disabled = !roll;
-  $('#turn').textContent = table.lost ? 'Reconnecting…' : over ? `${isMe(m, g.done[0]) ? 'You win' : `${m.seats[g.done[0]].name} wins`}` : mine || isMe(m, g.turn) ? (solo ? `${name}, ${g.phase === 'roll' ? 'roll the dice' : 'pick a piece'}` : g.phase === 'roll' ? 'Tap the dice' : 'Pick a piece') : `${name}’s turn`;
+  $('#turn').textContent = table.lost ? 'Reconnecting…' : over ? winner(m) : mine || isMe(m, g.turn) ? (solo ? `${name}, ${g.phase === 'roll' ? 'roll the dice' : 'pick a piece'}` : g.phase === 'roll' ? 'Tap the dice' : 'Pick a piece') : `${name}’s turn`;
   $('#hint').textContent = over ? '' : g.phase === 'roll' && g.sixes && !note.startsWith('Three') ? `${note}, and rolls again`.replace(/^You rolled (.*), and rolls/, 'You rolled $1, and roll') : note || (mine ? 'Six brings a piece out' : '');
+  if (!over && rules.mover(g) !== g.turn && g.phase === 'move' && mine) $('#hint').textContent = `Your pieces are home, so you move ${m.seats[rules.mover(g)].name}’s`;
   document.title = `${mine ? 'Your turn · ' : ''}Fair Ludo`;
   const p = $('#proof'), local = !!m.mine; p.hidden = !m.rolls.length; p.classList.toggle('bad', !proof.ok);
   p.innerHTML = !proof.ok ? 'A roll didn’t check out. See why' : local ? `${secs(m.rolls.length)} so far` : `${tick}${m.rolls.length === 1 ? 'The first roll' : `All ${m.rolls.length} rolls`} checked on this device`;
@@ -147,27 +189,55 @@ function paint(m) {
   if (!local && !over && !table.lost && m.left && m.seats[g.turn].on && !m.seats[g.turn].bot) {
     const end = (m.at ??= Date.now() + m.left), step = () => { const left = end - Date.now(); c.hidden = left > 12e3; $('i', c).style.transform = `scaleX(${Math.max(0, left / 12e3)})`; }; step(); clock = setInterval(step, 200);
   }
+  earn(m);
   if (over && !m.shown) { m.shown = true; finish(m); }
 }
+const winner = (m) => { const g = m.game, s = g.done[0], mine = mySeats(m); if (!g.rules.teams) return isMe(m, s) ? 'You win' : `${m.seats[s].name} wins`; return mine.length === 1 ? (rules.won(g, mine[0]) ? 'Your team wins' : 'The other team wins') : `${m.seats[s].name} and ${m.seats[(s + 2) % 4].name} win`; };
+function tasks(m) {
+  const mine = mySeats(m), el = $('#tasks'); el.hidden = !m.game?.tally || mine.length !== 1; if (el.hidden) return;
+  const t = m.game.tally[mine[0]]; el.innerHTML = `<h3>Your tasks</h3><ul>${m.game.tasks[mine[0]].map((k) => { const [text, key, n, gems] = rules.TASKS[k], got = Math.min(n, t[key]); return `<li class="${got === n ? 'done' : ''}">${got === n ? tick : `<b>${got}/${n}</b>`}<span>${text}</span><small>${GEM}${gems}</small></li>`; }).join('')}</ul>`;
+}
+
+// ---------- chat and reactions ----------
+let chats = []; const muted = new Set(keep.get('muted') ?? []), quietNow = (no) => muted.has(`${table?.code}.${no}`), seatNo = (no) => now?.seats?.findIndex((s) => s.no === no) ?? -1;
+function chatter(m) {
+  if (m.t === 'chats') { chats = m.all; faces(); return log(); }
+  if (m.t === 'slow') return toast('That’s a lot at once. Wait a few seconds.');
+  if (quietNow(m.no)) return;
+  if (m.t === 'chat') { chats = [...chats.slice(-39), m]; log(); }
+  const s = seatNo(m.no); if (s !== now?.me) knock(m.t === 'chat' ? 720 : 980, 0.06, 0.06); bubble(m.no, s, m.text ?? m.face, m.t === 'react');
+}
+function bubble(no, s, text, big) { // pops up over that player's corner
+  const at = document.querySelector(body.className === 'game' ? `.names [data-seat="${s}"]` : `.seats [data-no="${no}"]`)?.getBoundingClientRect(); if (!at || box.open) return;
+  document.querySelector(`.bubble[data-of="${no}"]`)?.remove(); const el = document.createElement('div'); el.className = big ? 'bubble face' : 'bubble'; el.dataset.of = no; el.textContent = text; el.ariaHidden = true; body.append(el);
+  const w = el.offsetWidth, x = Math.min(innerWidth - w - 8, Math.max(8, at.x + at.width / 2 - w / 2)); el.style.left = `${x}px`; el.style.top = `${Math.max(8, at.y + scrollY - el.offsetHeight - 6)}px`; setTimeout(() => el.remove(), big ? 2200 : 4500);
+}
+const log = () => { const el = $('#log'); el.innerHTML = chats.length ? chats.filter((c) => !quietNow(c.no)).map((c) => { const s = seatNo(c.no); return `<li><button type="button" data-mute="${+c.no}" title="Mute">${s >= 0 ? `<i class="c${hue(now, s)}"></i>` : ''}${esc(c.name)}</button> <span dir="auto">${esc(c.text)}</span></li>`; }).join('') : '<li class="note">No messages yet. Tap someone’s name here to mute them.</li>'; el.scrollTop = el.scrollHeight; };
+const faces = () => { $('#faces').innerHTML = Object.keys(REACTIONS).filter((k) => owns('talk', k)).flatMap((k) => REACTIONS[k]).map((f) => `<button type="button" data-face="${f}" aria-label="Send ${f}">${f}</button>`).join(''); };
 
 function home(why = '') {
   table?.close(); table = null; now = null; shape = ''; note = ''; clearInterval(clock); document.title = 'Fair Ludo: play Ludo online with friends, no ads';
-  body.className = 'home'; $('#play').hidden = true; const saved = keep.get('here');
-  $('#side').innerHTML = `<h1>Ludo with dice you can check</h1><p class="sub">Send a link and play with friends on any phone. No ads and no account.</p>${why ? `<p class="error" role="alert">${esc(why)}</p>` : ''}
+  body.className = 'home'; $('#play').hidden = $('#talk').hidden = $('#tasks').hidden = true; let saved = keep.get('here'); if (saved && !saved.game?.tally) saved = keep.drop('here');
+  $('#side').innerHTML = `<h1>Ludo with dice you can check</h1><p class="sub">Send a link, team up, and make every capture a show. No ads and no account.</p>${why ? `<p class="error" role="alert">${esc(why)}</p>` : ''}
     <div class="ways"><button type="button" class="main" data-go="new">Play with friends</button><div class="two"><button type="button" data-go="one">On one phone</button><button type="button" data-go="bot">Vs computer</button></div>${saved ? '<button type="button" class="quiet" data-go="back">Carry on with your last game</button>' : ''}</div>
     <label for="code">Have a room code?</label><form id="enter"><input id="code" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="6 letters and numbers"><button>Join</button></form><p class="error" id="wrong" role="alert" hidden></p>`;
   const g = rules.start(4); g.at = [[4, 23, -1, -1], [10, 56, -1, 53], [17, -1, -1, 0], [30, 8, -1, 52]]; board.setup(g.colours, 3, 4, []); board.show(g); g.turn = -1;
 }
+const HOUSE = [['gate', 'No way home without a capture'], ['blocks', 'Two pieces together can’t be captured'], ['one', 'A 1 also brings a piece out'], ['three', 'Three sixes in a row lose the turn'], ['bonus', 'A capture gives another roll']];
+const modes = (teams) => `<div class="pick" role="group" aria-label="Who against who">${[[false, 'Everyone alone'], [true, 'Teams, 2 vs 2']].map(([v, n]) => `<button type="button" data-rule="teams" data-on="${v}" aria-pressed="${teams === v}">${n}</button>`).join('')}</div>`;
+const odd = (r) => HOUSE.filter(([k]) => r[k] !== rules.USUAL[k]);
+let houseOpen = false;
+const house = (r, mine) => (mine ? `<details class="house" ${houseOpen ? 'open' : ''}><summary>House rules <small>${odd(r).length ? `${odd(r).length} changed` : 'the usual ones'}</small></summary>${HOUSE.map(([k, n]) => `<button type="button" role="switch" data-rule="${k}" data-on="${!r[k]}" aria-checked="${r[k]}"><span>${n}</span><i></i></button>`).join('')}</details>` : odd(r).length ? `<p class="note"><b>House rules:</b> ${odd(r).map(([k, n]) => (r[k] ? n : { three: 'Three sixes in a row are fine', bonus: 'A capture gives no extra roll' }[k])).join('. ')}.</p>` : '');
 function setup(bot) { // how many play on this phone
-  const s = setup.s ??= { players: 2, pieces: 4 }; body.className = 'lobby';
+  const s = setup.s ??= { players: 2, pieces: 4, rules: rules.tidy() }; body.className = 'lobby';
   const pick = (key, all) => `<div class="pick" role="group">${all.map(([v, n]) => `<button type="button" data-set="${key}" data-v="${v}" aria-pressed="${s[key] === v}">${n}</button>`).join('')}</div>`;
   $('#side').innerHTML = `<h2>${bot ? 'Play the computer' : 'Play on one phone'}</h2><p class="sub">${bot ? 'Works without internet.' : 'Pass the phone around, or put it in the middle. Works without internet.'}</p>
-    <label>${bot ? 'How many computers?' : 'How many of you?'}</label>${pick('players', bot ? [[2, '1'], [3, '2'], [4, '3']] : [[2, '2'], [3, '3'], [4, '4']])}<label>How long?</label>${pick('pieces', [[4, 'Full game'], [2, 'Quick, 2 pieces each']])}
+    <label>Who against who?</label>${modes(s.rules.teams)}${s.rules.teams ? `<p class="note">${bot ? 'You and a computer against two computers.' : 'Red and yellow against green and blue.'}</p>` : ''}${s.rules.teams ? '' : `<label>${bot ? 'How many computers?' : 'How many of you?'}</label>${pick('players', bot ? [[2, '1'], [3, '2'], [4, '3']] : [[2, '2'], [3, '3'], [4, '4']])}`}<label>How long?</label>${pick('pieces', [[4, 'Full game'], [2, 'Quick, 2 pieces each']])}${house(s.rules, true)}
     <div class="acts"><button type="button" class="main" data-go="start">Start</button><button type="button" class="quiet" data-go="home">Back</button></div>`; setup.bot = bot;
 }
 const link = () => `${location.origin}/#${table.code}`;
 function ask(code) { // someone opened a link
-  body.className = 'lobby'; $('#play').hidden = true;
+  body.className = 'lobby'; $('#play').hidden = $('#talk').hidden = $('#tasks').hidden = true;
   $('#side').innerHTML = `<h2>${code ? 'You’re invited to play Ludo' : 'Play with friends'}</h2><form id="me" data-code="${esc(code ?? '')}"><input id="who" aria-label="Your name" maxlength="16" autocomplete="given-name" placeholder="Your name" value="${esc(keep.get('name') ?? '')}"><button class="main">${code ? 'Join' : 'Next'}</button></form><p class="note">Your friends will see this name.</p><p class="error" id="wrong" role="alert" hidden></p>`;
   $('#who').focus();
 }
@@ -175,21 +245,52 @@ function lobby(m) {
   body.className = 'lobby'; const host = m.host, me = m.seats[m.me], can = m.seats.length > 1 && m.seats.every((s) => s.ready || !s.on), boss = m.seats.find((s) => !s.bot && s.on)?.name;
   document.title = 'Fair Ludo';
   if (m.stage === 'deal') { $('#side').innerHTML = '<h2>Making the dice fair…</h2><p class="sub">Every phone is adding its own secret, so nobody can choose the rolls.</p>'; return; }
-  const typing = document.activeElement?.id === 'code' ? null : document.activeElement?.dataset?.go;
-  $('#side').innerHTML = `<h2>${m.me < 0 ? 'This room is full' : m.seats.length < 2 ? 'Send this to your friends' : 'Who’s playing'}</h2>
+  const act = document.activeElement?.dataset, same = act && (act.go ? `[data-go="${act.go}"]` : act.rule ? `[data-rule="${act.rule}"]${act.rule === 'teams' ? `[data-on="${act.on}"]` : ''}` : ''), t = m.rules.teams, bots = m.seats.filter((s) => s.bot).length;
+  const row = (s, i) => `<li data-no="${s.no}"><i class="c${hue(m, i)}"></i><span>${esc(s.name)}${i === m.me ? ' <small>(you)</small>' : s.on ? '' : ' <small>(not here right now)</small>'}</span>${host && i !== m.me && !(t && s.bot) ? `<button type="button" class="quiet" data-out="${i}" aria-label="Remove ${esc(s.name)}">Remove</button>` : ''}</li>`;
+  $('#side').innerHTML = `<h2>${m.me < 0 ? 'This room is full' : m.seats.length - bots < 2 ? 'Send this to your friends' : 'Who’s playing'}</h2>
     ${m.me < 0 ? '<p class="sub">You can stay and watch.</p>' : `<div class="link"><b aria-label="Room code ${table.code.split('').join(' ')}">${table.code}</b><button type="button" class="${m.seats.length < 2 ? 'main' : ''}" data-go="share">Share link</button></div>`}
-    <ul class="seats">${m.seats.map((s, i) => `<li><i class="c${hue(m, i)}"></i><span>${esc(s.name)}${i === m.me ? ' <small>(you)</small>' : s.on ? '' : ' <small>(not here right now)</small>'}</span>${host && i !== m.me ? `<button type="button" class="quiet" data-out="${i}" aria-label="Remove ${esc(s.name)}">Remove</button>` : ''}</li>`).join('')}${m.seats.length < 4 ? `<li class="free"><i></i><span>Free seat</span>${host ? '<button type="button" data-go="addbot">Add computer</button>' : ''}</li>` : ''}</ul>
-    ${host ? `<div class="pick" role="group" aria-label="How long">${[[4, 'Full game'], [2, 'Quick, 2 pieces each']].map(([v, n]) => `<button type="button" data-pieces="${v}" aria-pressed="${m.pieces === v}">${n}</button>`).join('')}</div>` : ''}
+    ${host ? modes(t) : ''}
+    ${t ? `<ul class="seats teams">${[[0, 2], [1, 3]].map((pair, n) => `<li class="team">Team ${n + 1}</li>${pair.map((i) => row(m.seats[i], i)).join('')}`).join('')}</ul><p class="note">${bots ? 'Friends who join take over from the computers.' : ''}${host ? ' <button type="button" class="text" data-go="mix">Mix the teams</button>' : ''}</p>`
+    : `<ul class="seats">${m.seats.map(row).join('')}${m.seats.length < 4 ? `<li class="free"><i></i><span>Free seat</span>${host ? '<button type="button" data-go="addbot">Add computer</button>' : ''}</li>` : ''}</ul>`}
+    ${host ? `<div class="pick" role="group" aria-label="How long">${[[4, 'Full game'], [2, 'Quick, 2 pieces each']].map(([v, n]) => `<button type="button" data-pieces="${v}" aria-pressed="${m.pieces === v}">${n}</button>`).join('')}</div>` : ''}${house(m.rules, host)}
     <div class="acts">${host ? `<button type="button" class="main" data-go="begin" ${can ? '' : 'disabled'}>${m.seats.length < 2 ? 'Waiting for a friend' : 'Start the game'}</button>` : me ? `<p class="sub">${table.lost ? 'Reconnecting…' : `${esc(boss ?? 'The first player')} starts the game.`}</p>` : ''}<button type="button" class="quiet" data-go="leave">Leave</button></div>`;
-  if (typing) $(`[data-go="${typing}"]`)?.focus();
+  if (same) $(same)?.focus(); if (m.me < 0) $('#talk').hidden = true; log();
 }
 const lost = () => { history.replaceState(null, '', '/'); home('That room doesn’t exist any more. Rooms close after a day with nobody in them.'); };
 
 // ---------- boxes ----------
 const box = $('#box'), open = (html, acts = '<button type="button" class="main" data-shut>Close</button>') => { box.innerHTML = `${html}<div class="acts">${acts}</div>`; if (!box.open) box.showModal(); box.scrollTop = 0; };
-function finish(m) {
-  knock(660, 0.3, 0.15);
-  setTimeout(() => { if (now === m) open(`<h2 id="boxtitle">${esc($('#turn').textContent)}</h2><ol class="places">${m.game.done.map((s, i) => `<li><i class="c${hue(m, s)}"></i>${esc(m.seats[s].name)}<small>${['First', 'Second', 'Third', 'Fourth'][i]}</small></li>`).join('')}</ol>${m.mine ? '' : `<p class="note">${proof.ok ? `This device checked all ${m.rolls.length} rolls. Every one was honest.` : esc(proof.why)}</p>`}`, `${m.me >= 0 ? '<button type="button" class="main" data-again>Play again</button>' : ''}<button type="button" data-dice>See the dice</button><button type="button" class="quiet" data-leave>Leave</button>`); }, 700);
+async function finish(m) {
+  knock(660, 0.3, 0.15); const g = m.game, t = g.rules.teams, top = t ? g.done.slice(0, 2) : g.done.slice(0, 1), look = (s) => ({ colour: hue(m, s), skin: m.seats[s].wear?.piece, dance: m.seats[s].wear?.dance });
+  await nap(600); if (now !== m) return; if (camOn() && !document.hidden) await dancing(top.map(look), winner(m)); if (now !== m) return;
+  const got = purse.paid[m.fair?.tip ?? m.key]?.n;
+  open(`<h2 id="boxtitle">${esc(winner(m))}</h2><ol class="places">${g.done.map((s, i) => `<li><i class="c${hue(m, s)}"></i>${esc(m.seats[s].name)}<small>${t ? (i < 2 ? 'Winner' : '') : ['First', 'Second', 'Third', 'Fourth'][i]}</small></li>`).join('')}</ol>${got ? `<p class="got">${GEM}You earned ${got} gems in this game</p>` : ''}${m.mine ? '' : `<p class="note">${proof.ok ? `This device checked all ${m.rolls.length} rolls. Every one was honest.` : esc(proof.why)}</p>`}`, `${m.me >= 0 ? '<button type="button" class="main" data-again>Play again</button>' : ''}<button type="button" data-dice>See the dice</button><button type="button" class="quiet" data-leave>Leave</button>`);
+}
+// ---------- the shop ----------
+const KINDS = { cam: 'Kill cam', die: 'Dice', piece: 'Pieces', dance: 'Dances', talk: 'Reactions' };
+const cube = (skin) => `<span class="chip" data-skin="${skin}"><b class="face">${PIPS[5].map((p) => `<i class="n${p}"></i>`).join('')}</b></span>`;
+function shop(kind = shop.kind ?? 'cam', say = '') {
+  shop.kind = kind; const mine = now ? mySeats(now)[0] : undefined, colour = now?.game && mine !== undefined ? hue(now, mine) : 0;
+  const view = { cam: (id) => `<button type="button" data-watch="${id}" aria-label="Watch ${ITEMS.cam[id][0]}">Watch</button>`, dance: (id) => `<button type="button" data-watch="${id}" aria-label="Watch ${ITEMS.dance[id][0]}">Watch</button>`, die: cube, piece: (id) => `<span class="piece c${colour}">${token(colour, id)}</span>`, talk: (id) => `<span class="set">${REACTIONS[id].join('')}</span>` }[kind];
+  open(`<div class="top"><h2 id="boxtitle">Gems and looks</h2><b>${GEM}${purse.gems}</b></div><div class="tabs" role="group" aria-label="What to change">${Object.entries(KINDS).map(([k, n]) => `<button type="button" data-kind="${k}" aria-pressed="${k === kind}">${n}</button>`).join('')}</div>
+    <ul class="goods">${Object.entries(ITEMS[kind]).map(([id, [name, price]]) => { const has = owns(kind, id), on = kind === 'talk' ? has : purse.wear[kind] === id, short = price - purse.gems; return `<li><span class="view">${view(id)}</span><span>${name}</span>${on ? '<em>In use</em>' : `<button type="button" class="${has ? '' : 'main'}" data-get="${id}" ${!has && short > 0 ? 'disabled' : ''} aria-label="${has ? `Use ${name}` : `Buy ${name} for ${price} gems`}">${has ? 'Use' : `${GEM}${price}`}</button>`}</li>`; }).join('')}</ul>
+    <p class="note" role="status">${say || 'Looks never change the dice or the rules. Earn gems from tasks, gems on the board, big captures and finishing games.'}</p>
+    ${kind === 'cam' ? `<button type="button" class="switch" role="switch" data-camera aria-checked="${camOn()}"><span>Show the kill cam on this device</span><i></i></button>` : ''}
+    <details><summary>Move your gems to another device</summary><p>Your gems and looks are saved only in this browser. This code holds a copy of them.</p><div class="acts"><button type="button" data-copycode>Copy my code</button></div><form id="restore"><input id="paste" aria-label="Paste a code" placeholder="Paste a code" autocomplete="off" spellcheck="false"><button>Use it</button></form></details>`);
+}
+const codeOf = () => `LUDO-${btoa(JSON.stringify([purse.gems, purse.own, purse.wear])).replace(/=+$/, '')}`;
+function restore(text) {
+  try {
+    const [gems, own, wear] = JSON.parse(atob(text.trim().replace(/^LUDO-/, ''))); if (!Number.isInteger(gems) || gems < 0 || gems > 1e6 || !Array.isArray(own)) throw 0;
+    purse.gems = Math.max(purse.gems, gems); purse.own = [...new Set([...purse.own, ...own.filter((x) => typeof x === 'string' && Object.hasOwn(ITEMS[x.split('.')[0]] ?? {}, x.split('.')[1]))])]; const w = dress(wear); for (const k in w) if (owns(k, w[k])) purse.wear[k] = w[k];
+    stash(); worn(); shop(shop.kind, 'Done. Your gems and looks are here.');
+  } catch { shop(shop.kind, 'That code doesn’t work. Copy the whole code, starting with LUDO.'); }
+}
+const worn = () => { table?.send({ t: 'wear', wear: { ...purse.wear } }); faces(); };
+function get(id) {
+  const k = shop.kind, price = ITEMS[k][id][1]; let say = '';
+  if (!owns(k, id)) { if (purse.gems < price) return; purse.gems -= price; purse.own.push(`${k}.${id}`); chime(); say = `${ITEMS[k][id][0]} is yours.`; }
+  if (k in WORN) purse.wear[k] = id; stash(); worn(); shop(k, say);
 }
 function dice() {
   const m = now, n = m.rolls.length, count = [1, 2, 3, 4, 5, 6].map((v) => [...m.rolls].filter((x) => +x === v).length), top = Math.max(1, ...count);
@@ -202,17 +303,19 @@ function dice() {
   `<button type="button" class="main" data-shut>Close</button>${m.mine ? '' : '<button type="button" data-save>Save the record</button>'}`);
   box.querySelectorAll('[data-h]').forEach((el) => { el.style.height = `${el.dataset.h * 3.2}rem`; });
 }
-const rulesBox = () => open(`<h2 id="boxtitle">How to play</h2><ul><li>Get all your pieces around the board and home before the others.</li><li>Roll a <b>six</b> to bring a piece out. A six also gives you another roll.</li><li>Land on someone else’s piece to send it back to its yard. You get another roll.</li><li>Squares with a <b>star</b>, and the coloured squares where pieces come out, are safe. Nobody can be sent back there.</li><li>You need the exact number to get home. Getting home gives you another roll.</li><li>Three sixes in a row lose the turn.</li><li>If only one move is possible, it’s made for you.</li></ul><h3>With friends</h3><p>You have 30 seconds for each move. If you run out of time or lose your connection, the computer moves for you until you’re back.</p>`);
+const rulesBox = () => open(`<h2 id="boxtitle">How to play</h2><ul><li>Get all your pieces around the board and home before the others.</li><li>Roll a <b>six</b> to bring a piece out. A six also gives you another roll.</li><li>Land on someone else’s piece to send it back to its yard. You get another roll.</li><li>Squares with a <b>star</b>, and the coloured squares where pieces come out, are safe. Nobody can be sent back there.</li><li>You need the exact number to get home. Getting home gives you another roll.</li><li>Three sixes in a row lose the turn.</li><li>If only one move is possible, it’s made for you.</li></ul><h3>With friends</h3><p>You have 30 seconds for each move. If you run out of time or lose your connection, the computer moves for you until you’re back.</p>${now?.rules && odd(now.rules).length ? `<h3>House rules in this game</h3><ul>${odd(now.rules).map(([k, n]) => `<li>${now.rules[k] ? n : { three: 'Three sixes in a row are fine', bonus: 'A capture gives no extra roll' }[k]}</li>`).join('')}</ul>${now.rules.gate ? '<p>If all your pieces are waiting in front of the last lane, it opens by itself.</p>' : ''}` : ''}<h3>Teams</h3><p>Partners sit opposite each other and can’t capture each other. When all your pieces are home, your rolls move your partner’s. The first team with all its pieces home wins.</p><h3>Gems</h3><p>Land on a gem to pick it up. Gems only buy looks, so nobody can pay or play their way to better dice.</p>`);
 let bye; const toast = (t) => { $('.toast')?.remove(); const el = document.createElement('div'); el.className = 'toast'; el.role = 'status'; el.textContent = t; body.append(el); clearTimeout(bye); bye = setTimeout(() => el.remove(), 3000); };
 
 // ---------- taps ----------
 const roll = () => { if (now && myTurn(now) && now.game.phase === 'roll' && !jobs) { $('#die').classList.remove('can'); $('#die').disabled = true; table.send({ t: 'roll' }); } };
 const enter = (code) => { history.replaceState(null, '', `/#${code}`); (keep.get('ids') ?? {})[code] ? begin(code) : ask(code); };
 const begin = (code, name) => { table?.close(); now = null; note = ''; table = new Online(code, name); body.className = 'lobby'; $('#side').innerHTML = '<h2>Opening the room…</h2>'; };
-const local = (m) => { table?.close(); now = null; note = ''; proof = { n: 0, ok: true }; table = new Here(m); };
+const local = (m) => { m.mine.forEach((s) => { m.seats[s].wear = { ...purse.wear }; }); table?.close(); now = null; note = ''; proof = { n: 0, ok: true }; table = new Here(m); };
 document.addEventListener('submit', async (e) => {
   e.preventDefault(); const f = e.target, err = $('#wrong');
   if (f.id === 'enter') { const c = $('#code').value.trim().toLowerCase().match(/(?:#|^)([a-z2-9]{6})$/)?.[1]; if (c) return enter(c); err.textContent = 'A room code has 6 letters and numbers, like kz4m8q.'; err.hidden = false; return $('#code').focus(); }
+  if (f.id === 'chat') { const text = $('#line').value.trim(); if (text) { table.send({ t: 'chat', text }); $('#line').value = ''; } return; }
+  if (f.id === 'restore') return restore($('#paste').value);
   const name = $('#who').value.trim(); if (!name) { err.textContent = 'Type a name first.'; err.hidden = false; return $('#who').focus(); }
   keep.set('name', name);
   if (f.dataset.code) return begin(f.dataset.code, name);
@@ -220,13 +323,25 @@ document.addEventListener('submit', async (e) => {
   try { const r = await fetch('/api/room', { method: 'POST' }); if (!r.ok) throw Error(r.status); const { code } = await r.json(); history.pushState(null, '', `/#${code}`); begin(code, name); } catch { err.textContent = 'Couldn’t reach the server. Check your internet and try again.'; err.hidden = false; $('button', f).disabled = false; }
 });
 document.addEventListener('click', async (e) => {
-  if (e.target === box) return box.close();
+  if (e.target === box) return box.close(); if (e.target.closest('#cam') && !e.target.closest('#skip')) return;
   const b = e.target.closest('button, a'); if (!b) return; const d = b.dataset;
   if (b.id === 'die') roll();
   else if (b.id === 'home') { e.preventDefault(); if (now?.stage === 'play') open('<h2 id="boxtitle">Leave this game?</h2><p>You can come back to it. With friends, the computer plays for you while you’re away.</p>', '<button type="button" class="main" data-shut>Keep playing</button><button type="button" data-leave>Leave</button>'); else leave(); }
   else if (b.id === 'sound') { loud = !loud; keep.set('sound', loud); setSound(); knock(600); }
   else if (b.id === 'rules') rulesBox();
   else if (b.id === 'proof') dice();
+  else if (b.id === 'gems') shop();
+  else if (b.id === 'skip') $('#cam').close();
+  else if (d.kind) { shop(d.kind); $(`[data-kind="${d.kind}"]`, box).focus(); }
+  else if (d.get) get(d.get);
+  else if (d.watch) { const c = [0, 2]; if (shop.kind === 'cam') killing('You', 'Computer', { colour: c[0], skin: purse.wear.piece }, { colour: c[1], skin: 'plain' }, d.watch, 6); else dancing([{ colour: 0, skin: purse.wear.piece, dance: d.watch }], ITEMS.dance[d.watch][0]); }
+  else if ('camera' in d) { keep.set('cam', !camOn()); shop('cam'); $('[data-camera]', box).focus(); }
+  else if ('copycode' in d) { try { await navigator.clipboard.writeText(codeOf()); shop(shop.kind, 'Copied. Paste it here on your other device.'); } catch { $('#paste').value = codeOf(); $('#paste').select(); } }
+  else if (d.face) table.send({ t: 'react', face: d.face });
+  else if (d.mute) { const no = +d.mute, s = seatNo(no); if (s !== now?.me) open(`<h2 id="boxtitle">Mute ${esc(chats.find((c) => c.no === no)?.name ?? 'them')}?</h2><p>You won’t see their messages or reactions in this room. They won’t be told.</p>`, `<button type="button" class="main" data-hush="${no}">Mute</button><button type="button" class="quiet" data-shut>Cancel</button>`); }
+  else if (d.hush) { muted.add(`${table.code}.${d.hush}`); keep.set('muted', [...muted].slice(-50)); box.close(); log(); }
+  else if (d.rule) { const on = d.on === 'true'; if (table) table.send({ t: 'rule', rule: d.rule, on }); else { setup.s.rules[d.rule] = on; if (d.rule === 'teams') setup.s.players = on ? 4 : 2; setup(setup.bot); $(`[data-rule="${d.rule}"]${d.rule === 'teams' ? `[data-on="${on}"]` : ''}`)?.focus(); } }
+  else if (d.go === 'mix') table.send({ t: 'mix' });
   else if ('shut' in d) box.close();
   else if ('dice' in d) dice();
   else if ('again' in d) { box.close(); note = ''; table.send({ t: 'again' }); }
@@ -237,7 +352,7 @@ document.addEventListener('click', async (e) => {
   else if (d.out) table.send({ t: 'out', seat: +d.out });
   else if (d.go === 'new') ask();
   else if (d.go === 'one' || d.go === 'bot') setup(d.go === 'bot');
-  else if (d.go === 'start') local(Here.fresh(setup.s.players, setup.bot ? setup.s.players - 1 : 0, setup.s.pieces));
+  else if (d.go === 'start') local(Here.fresh(setup.s.players, setup.bot ? setup.s.players - 1 : 0, setup.s.pieces, setup.s.rules));
   else if (d.go === 'back') { const m = keep.get('here'); if (m) local(m); }
   else if (d.go === 'home') home();
   else if (d.go === 'leave') { table.send({ t: 'leave' }); leave(); }
@@ -247,7 +362,8 @@ document.addEventListener('click', async (e) => {
 });
 const leave = () => { history.replaceState(null, '', '/'); home(); };
 const start = () => { if (box.open) box.close(); const c = location.hash.slice(1).toLowerCase(); if (/^[a-z2-9]{6}$/.test(c)) enter(c); else home(); };
+document.addEventListener('toggle', (e) => { if (e.target.matches?.('.house')) houseOpen = e.target.open; }, true);
 addEventListener('popstate', start); addEventListener('hashchange', start);
 addEventListener('visibilitychange', () => { if (!document.hidden && table?.line && table.line.readyState === 3 && !table.over) table.tries = 0; });
-setSound(); face(6); start();
+setSound(); stash(); faces(); face(6); start();
 navigator.serviceWorker?.register('/sw.js').catch(() => {});

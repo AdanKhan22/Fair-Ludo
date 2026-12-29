@@ -4,13 +4,44 @@ export const HOME = 56, SAFE = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
 export const COLOURS = { 2: [0, 2], 3: [0, 1, 2], 4: [0, 1, 2, 3] };
 export const square = (colour, at) => (at < 0 || at > 50 ? null : (colour * 13 + at) % 52);
 
-export const start = (players, pieces = 4, first = 0) => ({
-  colours: COLOURS[players], at: Array.from({ length: players }, () => Array(pieces).fill(-1)),
-  turn: first, phase: 'roll', die: 0, sixes: 0, rolls: 0, done: [],
+// House rules. Each one is on or off, and these are the usual ones.
+export const USUAL = { teams: false, blocks: false, gate: false, three: true, one: false, bonus: true };
+export const tidy = (r) => Object.fromEntries(Object.entries(USUAL).map(([k, v]) => [k, typeof r?.[k] === 'boolean' ? r[k] : v]));
+
+// Small tasks, three for each player in each game: what to count, how many, and the gems for it.
+export const TASKS = {
+  hit: ['Capture 2 pieces', 'hit', 2, 15], big: ['Capture a piece close to home', 'big', 1, 20], gem: ['Pick up a gem', 'gem', 1, 10],
+  safe: ['Stop on 3 stars', 'safe', 3, 10], six: ['Roll 4 sixes', 'six', 4, 10], home: ['Get 2 pieces home', 'home', 2, 10],
+  first: ['Be the first to get a piece home', 'first', 1, 15], back: ['Capture whoever last captured you', 'back', 1, 15],
+};
+export const CLOSE = HOME - 15; // from here on, being captured is a big moment
+const deal = (players, seed) => Array.from({ length: players }, (_, s) => {
+  const all = Object.keys(TASKS); let x = (seed + s * 7919) >>> 0;
+  return [0, 0, 0].map(() => { x = (Math.imul(x, 1664525) + 1013904223) >>> 0; return all.splice(Math.floor(x / 2 ** 32 * all.length), 1)[0]; });
 });
 
-export const can = (g, p, v = g.die) => { const a = g.at[g.turn][p]; return a < 0 ? v === 6 : a !== HOME && a + v <= HOME; };
-export const options = (g) => g.at[g.turn].flatMap((_, p) => (can(g, p) ? [p] : []));
+export const start = (players, pieces = 4, first = 0, rules = USUAL, seed = 0) => ({
+  colours: COLOURS[players], at: Array.from({ length: players }, () => Array(pieces).fill(-1)),
+  turn: first, phase: 'roll', die: 0, sixes: 0, rolls: 0, done: [], rules: { ...tidy(rules), teams: players === 4 && !!rules.teams },
+  gem: null, next: 4, foe: Array(players).fill(-1), tasks: deal(players, seed),
+  tally: Array.from({ length: players }, () => ({ hit: 0, big: 0, gem: 0, safe: 0, six: 0, home: 0, first: 0, back: 0 })),
+});
+
+const isHome = (g, s) => g.at[s].every((a) => a === HOME);
+export const ally = (g, a, b) => a === b || (g.rules.teams && (a + 2) % 4 === b);
+// Whose pieces this roll moves. In teams, that's your partner's once yours are all home.
+export const mover = (g) => (g.rules.teams && isHome(g, g.turn) ? (g.turn + 2) % 4 : g.turn);
+// "No way home without a capture": the last lane stays shut, unless every piece is already waiting in front of it.
+const shut = (g, s) => g.rules.gate && !g.tally.some((t, i) => t.hit && ally(g, s, i)) && !g.at[s].every((a) => a >= 50);
+const blocked = (g, s, sq) => g.rules.blocks && sq !== null && !SAFE.has(sq) && g.at.some((ps, e) => !ally(g, s, e) && ps.filter((a) => square(g.colours[e], a) === sq).length > 1);
+
+export const can = (g, p, v = g.die) => {
+  const s = mover(g), a = g.at[s][p];
+  if (a === undefined || a === HOME) return false;
+  if (a < 0) return v === 6 || (g.rules.one && v === 1);
+  return a + v <= (a <= 50 && shut(g, s) ? 50 : HOME) && !blocked(g, s, square(g.colours[s], a + v));
+};
+export const options = (g) => g.at[mover(g)].flatMap((_, p) => (can(g, p) ? [p] : []));
 const left = (g) => g.at.map((_, s) => s).filter((s) => !g.done.includes(s));
 
 function pass(g) {
@@ -23,41 +54,75 @@ export function roll(g, v) {
   if (g.phase !== 'roll') return [];
   const seat = g.turn, said = [{ is: 'roll', seat, v }];
   g.die = v; g.rolls++; g.sixes = v === 6 ? g.sixes + 1 : 0;
-  if (g.sixes === 3) { pass(g); return [...said, { is: 'three', seat }]; }
-  const ps = options(g);
+  if (v === 6) g.tally[seat].six++;
+  if (g.rules.three && g.sixes === 3) { pass(g); return [...said, { is: 'three', seat }]; }
+  const ps = options(g), own = mover(g);
   if (!ps.length) { if (v !== 6) pass(g); return [...said, { is: 'stuck', seat, v }]; }
   g.phase = 'move';
-  return new Set(ps.map((p) => g.at[seat][p])).size === 1 ? [...said, ...move(g, ps[0])] : said; // nothing to choose
+  return new Set(ps.map((p) => g.at[own][p])).size === 1 ? [...said, ...move(g, ps[0])] : said; // nothing to choose
 }
 
 export function move(g, p) {
   if (g.phase !== 'move' || !can(g, p)) return [];
-  const seat = g.turn, mine = g.at[seat], from = mine[p], to = from < 0 ? 0 : from + g.die;
+  const seat = g.turn, own = mover(g), mine = g.at[own], from = mine[p], to = from < 0 ? 0 : from + g.die, mark = g.tally[seat];
   mine[p] = to;
-  const said = [{ is: 'move', seat, p, from, to }], sq = square(g.colours[seat], to);
-  if (sq !== null && !SAFE.has(sq)) g.at.forEach((ps, s) => s !== seat && ps.forEach((a, q) => { if (square(g.colours[s], a) === sq) { ps[q] = -1; said.push({ is: 'hit', seat, by: p, whose: s, p: q, from: a }); } }));
-  const again = g.die === 6 || said.length > 1 || to === HOME;
-  if (mine.every((a) => a === HOME)) {
-    g.done.push(seat); said.push({ is: 'done', seat, place: g.done.length });
-    const rest = left(g);
-    if (rest.length < 2) { g.done.push(...rest); g.phase = 'over'; } else pass(g);
+  const said = [{ is: 'move', seat: own, p, from, to }], sq = square(g.colours[own], to);
+  let hits = 0;
+  if (sq !== null && !SAFE.has(sq)) g.at.forEach((ps, s) => !ally(g, s, own) && ps.forEach((a, q) => {
+    if (square(g.colours[s], a) !== sq) return;
+    const big = a >= CLOSE, back = g.foe[seat] === s;
+    ps[q] = -1; hits++; mark.hit++; if (big) mark.big++; if (back) { mark.back++; g.foe[seat] = -1; } g.foe[s] = seat;
+    said.push({ is: 'hit', seat, own, by: p, whose: s, p: q, from: a, big, back });
+  }));
+  if (sq !== null && to > 0 && SAFE.has(sq)) mark.safe++;
+  if (sq !== null && sq === g.gem) { g.gem = null; g.next = g.rolls + 6; mark.gem++; said.push({ is: 'gem', seat, sq }); }
+  if (to === HOME) { if (!g.tally.some((t) => t.home)) mark.first++; mark.home++; }
+  const again = g.die === 6 || (hits && g.rules.bonus) || to === HOME;
+  if (isHome(g, own)) {
+    said.push({ is: 'done', seat: own });
+    if (g.rules.teams) {
+      if (isHome(g, (own + 2) % 4)) { g.done = [own, (own + 2) % 4, (own + 1) % 4, (own + 3) % 4]; g.phase = 'over'; } else g.phase = 'roll';
+    } else {
+      g.done.push(own);
+      const rest = left(g);
+      if (rest.length < 2) { g.done.push(...rest); g.phase = 'over'; } else pass(g);
+    }
   } else if (again) g.phase = 'roll'; else pass(g);
   return said;
 }
+
+// Now and then a gem lands on an empty square. `r` is a random number from 0 up to 1.
+export function drop(g, r) {
+  if (g.phase === 'over' || g.gem !== null || g.rolls < g.next) return [];
+  const taken = new Set(g.at.flatMap((ps, s) => ps.map((a) => square(g.colours[s], a)))), free = Array.from({ length: 52 }, (_, i) => i).filter((i) => !SAFE.has(i) && !taken.has(i));
+  g.gem = free[Math.floor(r * free.length)];
+  return [{ is: 'drop', sq: g.gem }];
+}
+
+export const won = (g, s) => g.done.length > 0 && ally(g, g.done[0], s);
+// The gems a player has earned in this game so far. It never goes down.
+export const worth = (g, s, tasks = true) => {
+  const t = g.tally[s];
+  return t.gem * 5 + t.big * 10 + t.back * 5 + (tasks ? g.tasks[s].reduce((n, k) => n + (t[TASKS[k][1]] >= TASKS[k][2] ? TASKS[k][3] : 0), 0) : 0) + (g.phase === 'over' ? 10 + (won(g, s) ? 10 : 0) : 0);
+};
+
+// How long a screen takes to show all this, so nobody's time runs out while they watch.
+export const CAM = 4600;
+export const time = (ev) => ev.reduce((t, e) => t + (e.is === 'roll' ? 1000 : e.is === 'move' ? 150 * Math.max(1, e.to - e.from) + 200 : e.is === 'hit' ? 450 : e.is === 'gem' ? 500 : e.is === 'drop' ? 0 : 900), 0) + (ev.some((e) => e.big) ? CAM + 400 : 0);
 
 // How near an enemy is behind a square, for the computer player.
 const danger = (g, seat, at) => {
   const sq = square(g.colours[seat], at);
   if (sq === null || SAFE.has(sq)) return 0;
-  return g.at.reduce((n, ps, s) => (s === seat ? n : n + ps.filter((a) => { const e = square(g.colours[s], a); if (e === null) return false; const gap = (sq - e + 52) % 52; return gap > 0 && gap <= 6 && a + gap <= 50; }).length), 0);
+  return g.at.reduce((n, ps, s) => (ally(g, s, seat) ? n : n + ps.filter((a) => { const e = square(g.colours[s], a); if (e === null) return false; const gap = (sq - e + 52) % 52; return gap > 0 && gap <= 6 && a + gap <= 50; }).length), 0);
 };
 export function pick(g) {
-  const seat = g.turn;
+  const seat = mover(g);
   let best = -1, top = -Infinity;
   for (const p of options(g)) {
     const from = g.at[seat][p], to = from < 0 ? 0 : from + g.die, sq = square(g.colours[seat], to);
-    const hits = sq === null || SAFE.has(sq) ? 0 : Math.max(0, ...g.at.flatMap((ps, s) => (s === seat ? [] : ps.map((a) => (square(g.colours[s], a) === sq ? 40 + a : 0)))));
-    const score = hits * 2 + (to === HOME ? 60 : 0) + (from < 0 ? 45 : 0) + (to > 50 && from <= 50 ? 30 : 0) + (sq !== null && SAFE.has(sq) ? 15 : 0) + 25 * (danger(g, seat, from) - danger(g, seat, to)) + to / 10;
+    const hits = sq === null || SAFE.has(sq) ? 0 : Math.max(0, ...g.at.flatMap((ps, s) => (ally(g, s, seat) ? [] : ps.map((a) => (square(g.colours[s], a) === sq ? 40 + a : 0)))));
+    const score = hits * 2 + (to === HOME ? 60 : 0) + (from < 0 ? 45 : 0) + (to > 50 && from <= 50 ? 30 : 0) + (sq !== null && SAFE.has(sq) ? 15 : 0) + 25 * (danger(g, seat, from) - danger(g, seat, to)) + (sq !== null && sq === g.gem ? 6 : 0) + to / 10;
     if (score > top) { top = score; best = p; }
   }
   return best;

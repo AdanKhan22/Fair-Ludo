@@ -1,16 +1,24 @@
 {
   "name": "fair-ludo",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Ludo with friends, with dice every player can check.",
   "license": "MIT",
   "type": "module",
-  "engines": { "node": ">=22.19" },
+  "engines": {
+    "node": ">=22.19"
+  },
   "scripts": {
     "dev": "wrangler dev --port 8792",
     "test": "node --test --test-concurrency=1 --test-timeout=60000",
     "check": "node scripts/check.js",
+    "build:3d": "esbuild scripts/three.js --bundle --minify --format=esm --legal-comments=inline --outfile=public/three.js",
     "deploy": "wrangler deploy"
   },
-  "devDependencies": { "wrangler": "4.177.0", "ws": "^8.23.4" }
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0",
+    "wrangler": "4.177.0",
+    "ws": "^8.23.4"
+  }
 }

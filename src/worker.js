@@ -1,12 +1,15 @@
 import { DurableObject } from 'cloudflare:workers';
 import * as rules from '../public/game.js';
+import { dress, REACTIONS, surprise } from '../public/shop.js';
 import { chain, die, first, hex, LINKS, mix, print, rand } from '../public/fair.js';
 
 const LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789', DAY = 24 * 3600e3, MOVE = 30e3, MAX = 2000;
 const isCode = (s) => /^[a-z2-9]{6}$/.test(s ?? ''), isId = (s) => /^[0-9a-f]{32}$/.test(s ?? ''), isPrint = (s) => /^[0-9a-f]{64}$/.test(s ?? '');
 const no = (status, why) => Response.json({ why }, { status });
 const parse = (s) => { try { return JSON.parse(s) ?? {}; } catch { return {}; } };
-const clean = (s) => String(s ?? '').replace(/[\p{C}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 16);
+// Joiners stay, because Urdu and some emoji need them.
+const clean = (s, most = 16) => [...(typeof s === 'string' ? s : '').replace(/(?![\u200c\u200d])[\p{C}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim()].slice(0, most).join('').trim();
+const FACES = new Set(Object.values(REACTIONS).flat());
 
 // For networks that cut WebSockets: the same conversation, as one long answer.
 const BEAT = new Uint8Array(5).fill(2, 0, 1);
@@ -68,18 +71,29 @@ export class Room extends DurableObject {
     super(ctx, env);
     this.queue = Promise.resolve(); // one thing at a time
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
-    ctx.blockConcurrencyWhile(async () => { this.r = await ctx.storage.get('room') ?? null; });
+    ctx.blockConcurrencyWhile(async () => { const r = this.r = await ctx.storage.get('room') ?? null;
+      if (r) { r.rules = rules.tidy(r.rules); r.seats.forEach((s) => { s.no ??= this.no(); }); if (r.game && !r.game.tally) this.again(); } // a room from before version 1.1
+    });
   }
 
   one(job) { const done = this.queue.then(job); this.queue = done.catch((e) => console.error(e)); return done; }
   make() {
     return this.one(async () => {
       if (this.r) return false;
-      this.r = { stage: 'lobby', seats: [], pieces: 4, tag: 0 };
+      this.r = { stage: 'lobby', seats: [], pieces: 4, tag: 0, rules: rules.tidy(), chat: [] };
       await this.save(); await this.ctx.storage.setAlarm(Date.now() + DAY);
       return true;
     });
   }
+  no() { return this.r.last = (this.r.last ?? 0) + 1; }
+  again() {
+    const r = this.r; r.stage = 'lobby'; r.tag++;
+    for (const k of ['game', 'rolls', 'by', 'tip', 'link', 'seed', 'due', 'mixed']) delete r[k];
+    for (const s of r.seats) { delete s.print; delete s.secret; }
+  }
+  robot() { const used = this.r.seats.map((s) => s.name), name = ['Computer', 'Computer 2', 'Computer 3', 'Computer 4'].find((n) => !used.includes(n)); return { id: hex(rand(16)), no: this.no(), bot: true, name, wear: surprise() }; }
+  // Teams always have four seats. A friend who joins takes over from a computer.
+  fill() { while (this.r.rules.teams && this.r.seats.length < 4) this.r.seats.push(this.robot()); }
   save() { return this.ctx.storage.put('room', this.r); }
 
   async fetch(req) {
@@ -102,7 +116,7 @@ export class Room extends DurableObject {
     this.r.seats.forEach((s) => { s.on = !!s.bot || on.has(s.id); });
     const host = this.host();
     const said = {
-      t: 'room', stage: r.stage, pieces: r.pieces, seats: r.seats.map((s) => ({ name: s.name, bot: !!s.bot, on: s.on, ready: !!s.bot || !!s.print })),
+      t: 'room', stage: r.stage, pieces: r.pieces, rules: r.rules, seats: r.seats.map((s) => ({ no: s.no, wear: s.wear ?? dress(), name: s.name, bot: !!s.bot, on: s.on, ready: !!s.bot || !!s.print })),
       game: r.game, rolls: r.rolls, by: r.by, ev, left: r.due ? Math.max(0, r.due - Date.now()) : null, tag: r.tag,
       ...(r.tip && { fair: { tip: r.tip, link: r.link, prints: r.seats.map((s) => s.print ?? ''), secrets: r.stage === 'deal' ? null : r.seats.map((s) => s.secret ?? '') } }),
     };
@@ -124,22 +138,31 @@ export class Room extends DurableObject {
     if (m.t === 'hello') {
       if (!isId(m.id)) return;
       ws.serializeAttachment({ id: m.id });
-      if (m.name !== undefined && !r.seats.some((s) => s.id === m.id) && r.stage === 'lobby' && r.seats.length < 4) r.seats.push({ id: m.id, name: clean(m.name) || `Player ${r.seats.length + 1}` });
+      if (m.name !== undefined && !r.seats.some((s) => s.id === m.id) && r.stage === 'lobby') {
+        const at = r.seats.length < 4 ? r.seats.length : r.seats.findIndex((s) => s.bot);
+        if (at >= 0) { const no = this.no(); r.seats[at] = { id: m.id, no, name: clean(m.name) || `Player ${no}` }; }
+      }
+      const mine = r.seats.find((s) => s.id === m.id); if (mine && m.wear) mine.wear = dress(m.wear);
       await this.save();
+      ws.send(JSON.stringify({ t: 'chats', all: r.chat ?? [] }));
       this.tell([]);
       return this.plan();
     }
     const id = ws.deserializeAttachment().id, i = r.seats.findIndex((s) => s.id === id), me = r.seats[i];
     if (!me) return;
+    if (m.t === 'chat' || m.t === 'react') return this.talk(ws, me, m);
     const host = i === this.host(), g = r.game;
     me.missed = 0;
-    if (r.stage === 'lobby') {
+    if (m.t === 'wear') me.wear = dress(m.wear);
+    else if (r.stage === 'lobby') {
       if (m.t === 'name' && clean(m.name)) me.name = clean(m.name);
       else if (m.t === 'print' && isPrint(m.print)) me.print = m.print;
-      else if (m.t === 'leave') r.seats.splice(i, 1);
+      else if (m.t === 'leave') { r.seats.splice(i, 1); if (r.seats.some((s) => !s.bot)) this.fillAt(i); }
       else if (!host) return;
-      else if (m.t === 'bot' && r.seats.length < 4) r.seats.push({ id: hex(rand(16)), bot: true, name: 'Computer' });
-      else if (m.t === 'out' && r.seats[m.seat] && m.seat !== i) r.seats.splice(m.seat, 1);
+      else if (m.t === 'bot' && r.seats.length < 4) r.seats.push(this.robot());
+      else if (m.t === 'out' && r.seats[m.seat] && m.seat !== i && !(r.rules.teams && r.seats[m.seat].bot)) { r.seats.splice(m.seat, 1); this.fillAt(m.seat); }
+      else if (m.t === 'rule' && Object.hasOwn(rules.USUAL, m.rule) && typeof m.on === 'boolean') { r.rules[m.rule] = m.on; this.fill(); }
+      else if (m.t === 'mix' && r.rules.teams) r.seats.splice(1, 3, ...[2, 3, 1].map((k) => r.seats[k])); // three ways to pair four people
       else if (m.t === 'pieces' && [2, 4].includes(m.pieces)) r.pieces = m.pieces;
       else if (m.t === 'start' && r.seats.length > 1 && r.seats.every((s) => s.bot || s.print || !s.on)) return this.deal();
       else return;
@@ -150,11 +173,23 @@ export class Room extends DurableObject {
     } else if (r.stage === 'play' && g.turn === i && m.t === 'roll' && g.phase === 'roll') return this.act();
     else if (r.stage === 'play' && g.turn === i && m.t === 'move' && g.phase === 'move' && rules.options(g).includes(m.p)) return this.act(m.p);
     else if (r.stage === 'over' && m.t === 'again') {
-      r.stage = 'lobby'; r.tag++;
-      for (const k of ['game', 'rolls', 'by', 'tip', 'link', 'seed', 'due', 'mixed']) delete r[k];
-      for (const s of r.seats) { delete s.print; delete s.secret; }
+      this.again();
     } else return;
     await this.save(); this.tell([]);
+  }
+
+  fillAt(i) { if (this.r.rules.teams && this.r.seats.length < 4) this.r.seats.splice(i, 0, this.robot()); }
+  async talk(ws, me, m) {
+    const now = Date.now(), all = this.said ??= new Map(), mine = (all.get(me.no) ?? []).filter((t) => now - t < 8000);
+    if (mine.length >= 8) return ws.send('{"t":"slow"}');
+    let out;
+    if (m.t === 'react') { if (!FACES.has(m.face)) return; out = { t: 'react', no: me.no, face: m.face }; } else {
+      const text = clean(m.text, 140); if (!text) return;
+      const one = { no: me.no, name: me.name, text }; this.r.chat = [...(this.r.chat ?? []).slice(-39), one]; await this.save();
+      out = { t: 'chat', ...one };
+    }
+    all.set(me.no, [...mine, now]);
+    for (const w of this.sockets()) { try { w.send(JSON.stringify(out)); } catch { /* closing */ } }
   }
 
   // The tip is shown before any secret, so the server can't pick a chain it likes.
@@ -169,7 +204,7 @@ export class Room extends DurableObject {
   async begin() {
     const r = this.r;
     r.mixed = await mix(r.seats.map((s) => s.secret ?? ''));
-    r.game = rules.start(r.seats.length, r.pieces, first(r.mixed, r.seats.length)); r.stage = 'play';
+    r.game = rules.start(r.seats.length, r.pieces, first(r.mixed, r.seats.length), r.rules, parseInt(r.mixed.slice(8, 16), 16)); r.stage = 'play';
     await this.plan([]); this.tell([]);
   }
   async act(p) {
@@ -183,6 +218,7 @@ export class Room extends DurableObject {
       ev = rules.roll(g, v);
       if (n === LINKS && g.phase !== 'over') { g.phase = 'over'; g.done.push(...g.at.map((_, s) => s).filter((s) => !g.done.includes(s))); }
     } else ev = rules.move(g, p ?? rules.pick(g));
+    ev.push(...rules.drop(g, new DataView(rand(4).buffer).getUint32(0) / 2 ** 32)); // looks only, so it needs no proof
     if (g.phase === 'over') r.stage = 'over';
     await this.plan(ev); this.tell(ev);
   }
@@ -190,7 +226,7 @@ export class Room extends DurableObject {
   async plan(ev) {
     const r = this.r, someone = this.sockets().some((w) => r.seats.some((s) => s.id === w.deserializeAttachment().id));
     if (r.stage === 'play' && someone) {
-      const s = r.seats[r.game.turn], show = (ev ?? []).reduce((t, e) => t + (e.is === 'roll' ? 1000 : e.is === 'move' ? 150 * Math.max(1, e.to - e.from) + 200 : e.is === 'hit' ? 450 : 900), 0);
+      const s = r.seats[r.game.turn], show = rules.time(ev ?? []);
       if (ev || !r.due) r.due = Date.now() + show + (s.bot ? 500 : !s.on || s.missed > 1 ? 2500 : MOVE);
       else if (!s.bot && !s.on) r.due = Math.min(r.due, Date.now() + 8000);
       await this.ctx.storage.setAlarm(r.due);

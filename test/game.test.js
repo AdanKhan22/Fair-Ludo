@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HOME, SAFE, can, move, options, pick, roll, square, start } from '../public/game.js';
+import { CAM, HOME, SAFE, USUAL, can, drop, move, mover, options, pick, roll, square, start, time, won, worth } from '../public/game.js';
+import { WORN, dress } from '../public/shop.js';
 import { LINKS, chain, check, die, first, hex, mix, plain, print, rand } from '../public/fair.js';
 
 const set = (at, turn = 0) => Object.assign(start(at.length, at[0].length), { at, turn });
@@ -67,3 +68,40 @@ test('every side comes up as often as the others', async () => {
   for (const s of [seen, one]) assert.ok(s.reduce((x, c) => x + (c - n / 6) ** 2 / (n / 6), 0) < 30, s.join());
   assert.ok(who.every((w) => w > 850 && w < 1150), who.join());
 });
+
+// ---------- version 1.1 ----------
+const whole = (g) => { while (g.phase !== 'over') { const ev = g.phase === 'roll' ? roll(g, plain()) : move(g, pick(g)); assert.ok(ev.length); drop(g, Math.random()); assert.ok(g.rolls < LINKS, 'never ends'); } return g; };
+const ruled = (at, rules, turn = 0) => Object.assign(start(at.length, at[0].length, 0, rules), { at, turn });
+test('every mix of house rules gives games that end', () => {
+  let most = 0; const keys = Object.keys(USUAL);
+  for (let i = 0; i < 64; i++) { const rules = Object.fromEntries(keys.map((k, b) => [k, !!(i >> b & 1)])); for (let j = 0; j < 24; j++) most = Math.max(most, whole(start(rules.teams ? 4 : 2 + j % 3, j % 2 ? 4 : 2, 0, rules, i * j)).rolls); }
+  console.log(`house rules: ${most} rolls at most`);
+});
+test('teams: partners are safe from each other, finish together and win together', () => {
+  // Seats 0 and 2 are partners. Colour 2's 30 is square 4.
+  const g = ruled([[1, 20], [-1, -1], [30, -1], [-1, -1]], { teams: true }); roll(g, 3); move(g, 0); assert.equal(g.at[2][0], 30); assert.equal(g.turn, 1);
+  const h = ruled([[56, 53], [0, 0], [10, 20], [0, 0]], { teams: true }); const ev = roll(h, 3); assert.equal(ev.at(-1).is, 'done'); assert.equal(h.phase, 'roll'); assert.equal(h.turn, 0); assert.equal(mover(h), 2);
+  roll(h, 2); assert.deepEqual(options(h), [0, 1]); assert.equal(move(h, 1)[0].seat, 2); assert.equal(h.at[2][1], 22);
+  h.at[2] = [56, 55]; h.turn = 0; roll(h, 1); assert.equal(h.phase, 'over'); assert.ok(won(h, 0) && won(h, 2) && !won(h, 1)); assert.equal(h.done.length, 4);
+});
+test('blocks: two pieces together can’t be captured or landed on', () => {
+  const at = () => [[1, 20], [30, 30]], g = ruled(at(), { blocks: true }); g.die = 3; assert.equal(can(g, 0), false); assert.equal(can(g, 0, 4), true);
+  assert.equal(can(ruled(at(), {}), 0, 3), true);
+});
+test('no way home without a capture, unless everyone is waiting at the gate', () => {
+  const g = ruled([[49, 10], [0, 0]], { gate: true }); assert.equal(can(g, 0, 2), false); assert.equal(can(g, 0, 1), true); g.tally[0].hit = 1; assert.equal(can(g, 0, 2), true);
+  assert.equal(can(ruled([[50, 50], [0, 0]], { gate: true }), 0, 2), true);
+});
+test('a 1 can bring a piece out, sixes can be free, and captures can give nothing', () => {
+  const g = ruled([[-1, -1], [0, 0]], { one: true }); assert.equal(roll(g, 1)[1].to, 0); assert.equal(g.turn, 1);
+  const h = ruled([[0, 5], [0, 0]], { three: false }); for (let i = 0; i < 4; i++) { roll(h, 6); if (h.phase === 'move') move(h, options(h)[0]); } assert.equal(h.turn, 0);
+  const k = ruled([[1, 20], [30, -1]], { bonus: false }); roll(k, 3); move(k, 0); assert.equal(k.at[1][0], -1); assert.equal(k.turn, 1);
+});
+test('captures close to home, revenge, tasks and gems are counted once', () => {
+  // Colour 2's 45 is square 19.
+  const g = ruled([[16, 0], [45, 0]], {}); g.foe[0] = 1; roll(g, 3); const hit = move(g, 0).find((e) => e.is === 'hit'); assert.ok(hit.big && hit.back); assert.equal(HOME - hit.from, 11); assert.ok(time([hit]) > CAM);
+  assert.deepEqual([g.tally[0].hit, g.tally[0].big, g.tally[0].back, g.foe[1]], [1, 1, 1, 0]); assert.equal(worth(g, 0, false), 15);
+  const d = ruled([[1, 20], [0, 0]], {}); assert.deepEqual(drop(d, 0.5), []); d.rolls = 4; const [e] = drop(d, 0.5); assert.ok(!SAFE.has(e.sq)); assert.deepEqual(drop(d, 0.5), []); d.gem = 4; roll(d, 3); assert.equal(move(d, 0).at(-1).is, 'gem'); assert.equal(d.gem, null); assert.equal(d.tally[0].gem, 1);
+  for (let i = 0; i < 300; i++) { const w = whole(start(4, 4, 0, { teams: i % 2 === 0 }, i * 99)); assert.ok(w.tasks.every((t) => new Set(t).size === 3)); for (let s = 0; s < 4; s++) assert.ok(worth(w, s) >= 10 && worth(w, s) < 250); }
+});
+test('looks can only be ones that exist', () => { assert.deepEqual(dress({ cam: 'hole', die: 'constructor', piece: 5 }), { ...WORN, cam: 'hole' }); assert.deepEqual(dress(null), WORN); });

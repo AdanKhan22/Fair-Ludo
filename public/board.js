@@ -1,13 +1,24 @@
 // Draws the board and moves the pieces. Your own colour always sits at the bottom left.
-import { HOME, SAFE } from './game.js';
+import { HOME, SAFE, mover } from './game.js';
 
 const TRACK = [];
 for (const [r, c, dr, dc, n] of [[6, 1, 0, 1, 5], [5, 6, -1, 0, 6], [0, 7, 0, 1, 1], [0, 8, 1, 0, 6], [6, 9, 0, 1, 6], [7, 14, 0, 0, 1], [8, 14, 0, -1, 6], [9, 8, 1, 0, 6], [14, 7, 0, 0, 1], [14, 6, -1, 0, 6], [8, 5, 0, -1, 6], [7, 0, 0, 0, 1], [6, 0, 0, 0, 1]]) for (let i = 0; i < n; i++) TRACK.push([r + dr * i, c + dc * i]);
 const turnCw = ([r, c], n) => { for (let i = 0; i < n; i++) [r, c] = [c, 14 - r]; return [r, c]; };
 const YARD = [[1.75, 1.75], [1.75, 3.25], [3.25, 1.75], [3.25, 3.25]], PAIR = [[2.5, 1.75], [2.5, 3.25]], END = [[7, 5.9], [6.62, 6.15], [7.38, 6.15], [7, 6.45]];
+export const GEM = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="g1" d="M7 4h10l5 6-10 11L2 10z"/><path class="g2" d="M7 4h10l-2 6H9z"/><path class="g3" d="M9 10h6l-3 11z"/></svg>';
 export const NAMES = ['Red', 'Green', 'Yellow', 'Blue'];
 // A shape as well as a colour, for people who can't tell some colours apart.
 const MARK = ['<circle r="2.600"/>', '<path d="M0-3.200 3.100 2.300H-3.100z"/>', '<path d="M-2.400-2.400h4.800v4.800h-4.800z"/>', '<path d="M0-3.400 3.400 0 0 3.400-3.400 0z"/>'];
+
+// Skins change the outline. The colour and the shape in the middle always stay.
+const two = (d) => `<path class="rim" d="${d}"/>`, SKIN = {
+  plain: '<circle class="rim" r="8.5"/><circle class="top" r="6.4"/>',
+  cat: `${two('M-8-3-7.400-11.500-1-8zM8-3 7.400-11.500 1-8z')}<circle class="rim" r="8.5"/><path class="top" d="M-6.700-5-6.300-9.600-2.600-7.400zM6.700-5 6.300-9.600 2.600-7.400z"/><circle class="top" r="6.4"/>`,
+  robot: '<path class="wire" d="M0-8v-3.500"/><circle class="bulb" cy="-11.800" r="1.700"/><rect class="rim" x="-10" y="-3" width="20" height="6" rx="1.500"/><rect class="rim" x="-8.200" y="-8.200" width="16.400" height="16.400" rx="3.400"/><rect class="top" x="-6.200" y="-6.200" width="12.400" height="12.400" rx="2"/>',
+  ghost: '<path class="rim" d="M-8.500 9.500V-1a8.500 8.500 0 0 1 17 0V9.500l-2.850-2.300-2.850 2.300L0 7.200-2.800 9.500-5.650 7.200z"/><path class="top" d="M-6.400 5.400V-1a6.400 6.400 0 0 1 12.800 0V5.400l-.8-.5-2.800 2.200L0 5l-2.800 2.100-2.800-2.200z"/>',
+  crown: '<path class="gold" d="M-7.600-4.500-8.800-12.500-4-9.200 0-13.500 4-9.200 8.800-12.500 7.600-4.500z"/><circle class="rim" r="8.5"/><circle class="top" r="6.400"/>',
+};
+export const token = (colour, skin = 'plain') => `<svg viewBox="-10 -10 20 20" aria-hidden="true">${SKIN[skin] ?? SKIN.plain}<g class="mark">${MARK[colour]}</g></svg>`;
 
 export class Board {
   constructor(el, tap) { this.el = el; this.tap = tap; this.turns = 0; this.pieces = new Map(); this.still = matchMedia('(prefers-reduced-motion: reduce)'); }
@@ -22,7 +33,7 @@ export class Board {
     return turnCw(s, this.turns);
   }
 
-  setup(colours, mine, count, names) {
+  setup(colours, mine, count, names, skins = []) {
     this.colours = colours; this.count = count; this.turns = (3 - (mine >= 0 ? colours[mine] : 3) + 4) % 4;
     const box = ([r, c], cls, extra = '') => `<rect class="${cls}" x="${c * 10 + 0.45}" y="${r * 10 + 0.45}" width="9.100" height="9.100" rx="1.900"/>${extra}`, at = (cell) => turnCw(cell, this.turns);
     const star = ([r, c]) => `<path class="star" d="M0-3 .9-1.100 3-.9 1.400.5 1.900 2.700 0 1.500-1.900 2.700-1.400.5-3-.9-.9-1.100z" transform="translate(${c * 10 + 5} ${r * 10 + 5})"/>`;
@@ -36,17 +47,21 @@ export class Board {
       const side = (k + this.turns) % 4, tri = [[q[3], q[0]], [q[0], q[1]], [q[1], q[2]], [q[2], q[3]]][side];
       svg += `<path class="c${k}" d="M75 75L${tri[0]}L${tri[1]}z"/>`;
     }
-    this.el.innerHTML = `<svg viewBox="0 0 150 150" aria-hidden="true">${svg}</svg><div class="names"></div><div class="pieces"></div>`;
+    this.el.innerHTML = `<svg viewBox="0 0 150 150" aria-hidden="true">${svg}</svg><div class="gem" hidden>${GEM}</div><div class="names"></div><div class="pieces"></div>`;
     this.pieces.clear();
     colours.forEach((colour, s) => {
       for (let p = 0; p < count; p++) {
         const b = document.createElement('button'); b.type = 'button'; b.className = `piece c${colour}`; b.disabled = true;
-        b.innerHTML = `<svg viewBox="-10 -10 20 20" aria-hidden="true"><circle class="rim" r="8.500"/><circle class="top" r="6.400"/><g class="mark">${MARK[colour]}</g></svg>`;
+        b.innerHTML = token(colour, skins[s]);
         b.addEventListener('click', () => this.tap(s, p));
         this.el.querySelector('.pieces').append(b); this.pieces.set(`${s}.${p}`, b);
       }
     });
     this.names(names);
+  }
+  gem(sq) {
+    const el = this.el.querySelector('.gem'), on = sq !== null && sq !== undefined; if (on) { const [r, c] = turnCw(TRACK[sq], this.turns); el.style.left = `${(c + 0.5) / 15 * 100}%`; el.style.top = `${(r + 0.5) / 15 * 100}%`; }
+    el.hidden = !on;
   }
   names(names) {
     this.el.querySelector('.names').innerHTML = '';
@@ -65,11 +80,12 @@ export class Board {
     b.style.setProperty('--size', at === HOME ? 0.62 : n > 1 ? 0.8 : 1); b.style.zIndex = 10 + Math.round(r) + i;
   }
   show(g, live = [], act = false) {
+    const own = g.turn >= 0 ? mover(g) : -1; this.gem(g.gem);
     const on = new Map();
     g.at.forEach((ps, s) => ps.forEach((at, p) => { const key = at < 0 || at === HOME ? `${s}.${p}` : this.spot(this.colours[s], at, p).join(); if (!on.has(key)) on.set(key, []); on.get(key).push([s, p, at]); }));
     for (const all of on.values()) all.forEach(([s, p, at], i) => this.put(s, p, at, [i, all.length]));
     for (const [key, b] of this.pieces) {
-      const [s, p] = key.split('.').map(Number), can = act && s === g.turn && live.includes(p), at = g.at[s][p];
+      const [s, p] = key.split('.').map(Number), can = act && s === own && live.includes(p), at = g.at[s][p];
       b.disabled = !can; b.classList.toggle('can', can); if (can) b.style.zIndex = 40 + p;
       b.setAttribute('aria-label', `${NAMES[this.colours[s]]} piece ${p + 1}, ${at < 0 ? 'in the yard' : at === HOME ? 'home' : `${HOME - at} from home`}`);
     }
