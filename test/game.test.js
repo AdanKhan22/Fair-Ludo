@@ -127,3 +127,16 @@ test('the Blood Moon: a warning, two rounds without safe stars, then dawn', () =
   const off = start(2, 4, 0, { ...USUAL, moon: false }); off.at[0] = [50, 50, 50, 50]; assert.deepEqual(sky(off, 0), []);
   const old = start(2, 4, 0); delete old.moon; delete old.turns; delete old.rules.moon; assert.equal(moon(old), null); assert.deepEqual(sky(old, 0), []); // a game saved before this version
 });
+
+test('each world has its pictures, music and sounds, and every recording is credited', async () => {
+  const { readFile, readdir } = await import('node:fs/promises'), at = (p) => new URL(`../public/${p}`, import.meta.url), notes = String(await readFile(at('sounds/README.md'))), app = String(await readFile(at('app.js')));
+  for (const w of ['truck', 'lava', 'island']) {
+    const has = await readdir(at(`worlds/${w}`)), code = String(await readFile(at(`worlds/${w}.js`))) + String(await readFile(at('app.css')));
+    for (const f of ['board', 'thumb', 'panel', 'paper', 'main', 'other', 'knob']) assert.ok(has.includes(`${f}.webp`), `${w} ${f}`);
+    for (const [, f] of code.matchAll(new RegExp(`worlds/${w}/([\\w-]+\\.\\w+)`, 'g'))) assert.ok(has.includes(f), `${w} ${f}`);
+    assert.ok((await readFile(at(`music/${w}.mp3`))).length > 100_000);
+  }
+  for (const f of await readdir(at('music'))) assert.ok(notes.includes(f), f);
+  for (const f of await readdir(at('sounds/real'))) assert.ok(notes.includes(f) || notes.includes(f.replace(/\d+\.mp3$/, '*.mp3')), f);
+  for (const n of ['Jalandhar', 'Drums of the Deep', 'Island Meet and Greet', 'Five Armies']) { assert.ok(notes.includes(n), n); assert.ok(app.includes(n), n); }
+});

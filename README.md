@@ -10,16 +10,18 @@
 
 ## What it does
 
+- **Three worlds to play in.** A Pakistani truck art board on a tea house table, a stone arena over lava, and a wooden toy board on a beach. Each has its own pieces, buttons, music and sounds. Pick one on the first page, or in Settings.
 - **Send a link and play.** Two to four players, on any phone or computer. Empty seats can go to the computer.
 - **Dice nobody can fix.** Every phone helps decide the rolls and checks each one as it lands. Tap the tick to see every number, and who got how many sixes.
-- **Kill cam.** Capture a piece within 15 steps of home and the board itself stands up in 3D, and everyone watches it happen on that square. You can turn it off.
+- **Kill cam.** Capture a piece within 15 steps of home and the camera comes down to that square, and everyone watches it happen. You can turn it off.
 - **Meme sounds.** Fah on a kill cam, a vine boom on a capture, bruh on three sixes, and more. One switch turns them off.
 - **Teams, 2 vs 2.** Partners sit opposite each other, and once your pieces are home you roll for your partner.
 - **The Blood Moon.** Once a game, at a random time, a red moon rises. After one turn of warning, stars aren't safe for two rounds, every capture gets a kill cam and gems count double. It never touches the dice, and a house rule turns it off.
 - **House rules.** Blocks, no way home without a capture, coming out on a 1, and more.
 - **Chat and quick reactions,** with a mute for each player.
 - **Gems, with nothing to pay for.** Earn them from small tasks and by landing on them. They only buy looks: kill cams, dice, pieces and victory dances.
-- **One phone is enough.** Pass it around, or play the computer. Both work offline after the first visit.
+- **One phone is enough.** Pass it around, or play the computer. Both work offline after the first visit, in the world you played in.
+- **Works on slow phones and slow internet.** You can start on a flat board while the 3D world loads. The picture gets simpler if a phone can't keep up, and Settings can turn 3D off.
 - **Quick games.** Two pieces each instead of four.
 - **Nobody gets stuck.** If someone's connection drops, the computer moves for them until they're back.
 - **Shapes as well as colours,** for people who can't tell some colours apart.
@@ -70,13 +72,17 @@ Open http://localhost:8792. Run the tests with `npm test`. To put your own copy 
 | `public/fair.js` | The dice, and checking them |
 | `src/worker.js` | The rooms |
 | `public/board.js` | The board and the pieces |
+| `public/worlds/` | The three worlds, and where their materials come from |
+| `public/stage.js`, `public/pieces.js`, `public/kit.js` | Drawing a world, its pieces and the dice in 3D |
 | `public/cam.js` | The kill cam and the victory dance |
+| `public/audio.js` | Music and sounds |
+| `scripts/art/` | The code that drew the boards and buttons |
 | `public/shop.js` | What gems can buy |
-| `public/memes.js`, `public/sounds/` | Meme sounds, and where they come from |
-| `public/three.js` | The parts of three.js the kill cam uses, packed by `npm run build:3d` |
+| `public/memes.js`, `public/sounds/` | Meme sounds and recordings, and where they come from |
+| `public/three.js` | The parts of three.js the game uses, packed by `npm run build:3d` |
 | `public/app.js` | The pages |
 | `public/line.js` | The connection, with a way around networks that block WebSockets |
 
 ## Credit
 
-3D: [three.js](https://threejs.org), [MIT](https://github.com/mrdoob/three.js/blob/dev/LICENSE). Font: [Geist](https://vercel.com/font), [SIL Open Font License](public/fonts/OFL.txt). Ludo is a traditional game. This isn't connected to any other Ludo app. Code: [MIT](LICENSE).
+3D: [three.js](https://threejs.org), [MIT](https://github.com/mrdoob/three.js/blob/dev/LICENSE). Fonts: Rakkas, Lalezar, Anek Latin and Metamorphous, [SIL Open Font License](public/fonts/OFL.txt). Music by Kevin MacLeod, [CC BY 4.0](public/sounds/README.md#music). Recordings from [BigSoundBank](public/sounds/README.md#recordings) and materials from [Poly Haven](public/worlds/README.md), both CC0. The [meme sounds](public/sounds/README.md#meme-sounds) belong to their owners. Ludo is a traditional game. This isn't connected to any other Ludo app. Code: [MIT](LICENSE).

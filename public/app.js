@@ -3,7 +3,8 @@ import * as rules from './game.js';
 import { check, die as work, hex, mix, plain, print, rand } from './fair.js';
 import { open as dial } from './line.js';
 import { ITEMS, REACTIONS, WORN, dress, surprise } from './shop.js';
-import { FACE as FACES, SOUNDS, load as loadMeme, play as playMeme } from './memes.js';
+import { FACE as FACES, SOUNDS, play as playMeme } from './memes.js';
+import { audio, desk, duck, facts as heard, moonlight, play, tuneIn, wake, world } from './audio.js';
 
 const $ = (s, el = document) => el.querySelector(s), body = document.body;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -11,29 +12,42 @@ const keep = { get(k) { try { return JSON.parse(localStorage[`ludo-${k}`]); } ca
 const nap = (ms) => new Promise((r) => setTimeout(r, ms)), secs = (n) => `${n} ${n === 1 ? 'roll' : 'rolls'}`;
 const tick = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.500l3.500 3.500L13 4.500"/></svg>';
 
-// ---------- sound: two small knocks, made here ----------
-let air, loud = keep.get('sound') !== false;
-function knock(f, long = 0.05, vol = 0.12) {
-  if (!loud || document.hidden) return;
-  try { air ??= new AudioContext(); const o = air.createOscillator(), v = air.createGain(), t = air.currentTime; o.type = 'triangle'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f / 2, t + long); v.gain.setValueAtTime(vol, t); v.gain.exponentialRampToValueAtTime(0.001, t + long); o.connect(v).connect(air.destination); o.start(); o.stop(t + long); } catch { /* no sound here */ }
-}
-const rattle = () => [0, 90, 170, 300, 480].forEach((t, i) => setTimeout(knock, t, 900 - i * 90, 0.04));
-function boom() { // the blow in the kill cam
-  if (!loud || document.hidden) return; knock(150, 0.7, 0.4);
-  try { const n = air.sampleRate * 0.6, b = air.createBuffer(1, n, air.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 4; const s = air.createBufferSource(), f = air.createBiquadFilter(), v = air.createGain(); s.buffer = b; f.type = 'lowpass'; f.frequency.value = 900; v.gain.value = 0.35; s.connect(f).connect(v).connect(air.destination); s.start(); } catch { /* no sound here */ }
-}
-// The meme sounds, on top of the small ones. They share one volume, so several at once never get too loud.
-let desk; const mixer = () => { air ??= new AudioContext(); air.resume(); if (desk) return; const c = air.createDynamicsCompressor(); c.threshold.value = -14; c.ratio.value = 8; c.connect(air.destination); desk = air.createGain(); desk.gain.value = 0.8; desk.connect(c); };
-const memes = () => loud && (keep.get('memes') ?? true), meme = (name, to) => {
-  if (!memes() || document.hidden || !SOUNDS[name]) return false;
-  try { mixer(); playMeme(air, to ?? desk, name); return true; } catch { return false; }
+// ---------- sound: recordings only, see audio.js ----------
+const root = document.documentElement; audio.on = keep.get('sound') !== false; audio.music = keep.get('music') !== false;
+const memes = () => audio.on && (keep.get('memes') ?? true), meme = (name, to) => {
+  if (!memes() || document.hidden || !SOUNDS[name] || !audio.ctx) return false;
+  try { playMeme(audio.ctx, to ?? desk(), name); return true; } catch { return false; }
 };
-const aside = () => { try { mixer(); const g = air.createGain(); g.connect(desk); return g; } catch { return null; } }; // its own volume, so skipping can end it
+const aside = () => { try { const g = audio.ctx.createGain(); g.connect(desk()); return g; } catch { return null; } }; // its own volume, so skipping can end it
 let lastError = 0; const oops = () => { if (Date.now() - lastError < 20000) return; lastError = Date.now(); meme('windows-xp-error'); }; // early on nobody can move for many turns
 let lastFace = 0; const cheer = (face) => { const now = Date.now(); if (showing || now - lastFace < 600 || !FACES[face]) return false; lastFace = now; return meme(FACES[face]); }; // not one on top of another
-addEventListener('pointerdown', () => air?.state === 'suspended' && air.resume(), { passive: true }); // phones only allow sound after a touch
-const chime = () => [880, 1320].forEach((f, i) => setTimeout(knock, i * 90, f, 0.16, 0.08));
-const setSound = () => { $('#sound').innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/>${loud ? '<path d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.700 7.700 0 0 1 0 11"/>' : '<path d="M16 9.500l5 5M21 9.500l-5 5"/>'}</svg>`; $('#sound').ariaPressed = loud; $('#sound').title = loud ? 'Sound on' : 'Sound off'; };
+addEventListener('pointerdown', wake, { passive: true }); addEventListener('keydown', wake); // phones only allow sound after a touch
+const setSound = () => { $('#sound').innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/>${audio.on ? '<path d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.700 7.700 0 0 1 0 11"/>' : '<path d="M16 9.500l5 5M21 9.500l-5 5"/>'}</svg>`; $('#sound').ariaPressed = audio.on; $('#sound').title = audio.on ? 'Sound on' : 'Sound off'; };
+
+// ---------- the world the game is in ----------
+const WORLDS = { truck: 'Truck Art', lava: 'Lava Arena', island: 'Toy Island' }; let place = Object.hasOwn(WORLDS, keep.get('world') ?? '') ? keep.get('world') : 'truck', stage = null;
+let can3d = (() => { try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; } })(); const strong = () => can3d, flat = () => keep.get('flat') === true || !can3d;
+const tiles = () => `<div class="worlds" role="group" aria-label="Theme">${Object.entries(WORLDS).map(([k, n]) => `<button type="button" data-world="${k}" aria-pressed="${k === place}"><img src="/worlds/${k}/thumb.webp" alt="" width="320" height="200"><span>${n}</span></button>`).join('')}</div>`;
+root.dataset.world = place; audio.name = place; root.dataset.view = flat() ? 'flat' : 'deep';
+// Someone with slow internet can play at once: the flat board is there until the 3D world is.
+const look = () => { root.dataset.view = flat() || (!stage?.shown && document.body.classList.contains('game')) ? 'flat' : 'deep'; };
+async function visit(name = place) { // only the world you pick is downloaded
+  place = name; keep.set('world', name); root.dataset.world = name; world(name); bars();
+  if (flat()) return; delete root.dataset.ready;
+  try {
+    if (!stage) { const { Stage } = await import('./stage.js'); stage = new Stage($('#world'), { calm: () => calm.matches }); window.ludo = { facts: () => stage.facts() }; board.attach(stage); }
+    const [ok] = await Promise.all([stage.enter(name), nap(260)]); if (!ok) return; const first = !stage.shown; stage.shown = true; look(); frame(); board.place(); root.dataset.ready = ''; setTimeout(save, 2500);
+    if (first && now) busy = busy.then(() => { if (now?.game) { shape = ''; return show({ ...now, ev: [] }); } }).catch(console.error);
+  } catch (e) { console.warn('No 3D here:', e.message); can3d = false; stage = null; board.stage = null; look(); if (now) { shape = ''; show({ ...now, ev: [] }); } else home(); }
+}
+// Keeps what was just downloaded, so the next game starts at once and works without internet.
+const save = async () => (await navigator.serviceWorker?.ready)?.active?.postMessage({ keep: performance.getEntriesByType('resource').map((e) => new URL(e.name).pathname).filter((p) => /^\/(worlds|music|sounds|fonts)\//.test(p)) });
+// Tells the camera which part of the page is free for the board.
+let seen = ''; function frame() {
+  look(); if (!stage) return; const where = body.className, r = $('#table').getBoundingClientRect(), all = !r.width || !r.height, b = all ? { left: 12, top: 70, width: innerWidth - 24, height: innerHeight - 90 } : { left: r.left, top: r.top, width: r.width, height: r.height }, key = [where, stage.playing, ...Object.values(b).map(Math.round), innerWidth, innerHeight].join(); if (key === seen && stage.was) return;
+  const turned = seen.split(',').slice(-2).join() !== `${innerWidth},${innerHeight}`, glide = seen && !turned && root.dataset.ready === '' && !document.hidden; seen = key; stage.play(where === 'game'); stage.fit(b, glide); overDie();
+}
+new ResizeObserver(() => frame()).observe($('#table')); addEventListener('resize', () => frame());
 
 // ---------- gems: kept on this device, and only for looks ----------
 const purse = { gems: 0, own: [], paid: {}, ...keep.get('purse') }; purse.wear = dress(purse.wear);
@@ -43,36 +57,32 @@ function earn(m) { // works from the whole game, so nothing is lost or paid twic
   const key = m.fair?.tip ?? m.key, mine = mySeats(m), alone = mine.length === 1; if (!key || !mine.length || !m.game?.tally) return;
   const total = Math.max(...mine.map((s) => rules.worth(m.game, s, alone))), was = purse.paid[key] ?? { n: 0, done: [] }, more = total - was.n; if (more <= 0) return;
   const done = alone ? m.game.tasks[mine[0]].filter((k) => m.game.tally[mine[0]][rules.TASKS[k][1]] >= rules.TASKS[k][2]) : [], fresh = done.filter((k) => !was.done.includes(k));
-  delete purse.paid[key]; purse.paid = Object.fromEntries([...Object.entries(purse.paid).slice(-11), [key, { n: total, done }]]); purse.gems += more; stash(); chime();
+  delete purse.paid[key]; purse.paid = Object.fromEntries([...Object.entries(purse.paid).slice(-11), [key, { n: total, done }]]); purse.gems += more; stash(); play(fresh.length ? 'bell' : 'coin');
   toast(`${fresh.length ? `Task done: ${rules.TASKS[fresh[0]][0].toLowerCase()}. ` : ''}+${more} gems`);
 }
 
-// ---------- the kill cam ----------
-let camera, showing; const calm = matchMedia('(prefers-reduced-motion: reduce)'), camOn = () => keep.get('cam') ?? !calm.matches, lens = () => (camera ??= import('./cam.js').catch(() => null));
+// ---------- the kill cam: the camera leaves its seat and flies down to the board ----------
+let showing; const calm = matchMedia('(prefers-reduced-motion: reduce)'), camOn = () => keep.get('cam') ?? !calm.matches;
 const LINES = { shatter: ['shattered', ''], melt: ['melted', ''], sink: ['sank', ''], sand: ['turned', ' to sand'], weightless: ['took', ' apart'] };
-const ink = (k) => getComputedStyle(document.documentElement).getPropertyValue(`--${k}`).trim(), inks = () => ({ cell: ink('cell'), mute: ink('mute'), c: [0, 1, 2, 3].map((k) => ink(`c${k}`)) });
-async function film(make, words, { cover = () => {}, bang = boom, sounds = {} } = {}) {
-  const c = await Promise.race([lens(), nap(2500)]), el = $('#cam'); if (!c || showing) return false;
-  const stop = new AbortController(), paint = inks(), canvas = $('canvas', el), say = $('#camsay'); showing = stop; let track = null; let ok = true; say.textContent = ''; say.className = '';
+async function film(make, words, { cover = () => {}, bang = () => {}, sounds = {} } = {}) {
+  if (!stage?.shown || showing) return false; const stop = new AbortController(), el = $('#cam'), say = $('#camsay'); showing = stop; let track = null, ok = true; say.textContent = ''; say.className = '';
   try {
-    const it = make(c, paint); c.draw(canvas, it, 0, ink('bg')); // the first picture looks just like the board under it
-    el.className = ''; el.showModal(); el.addEventListener('close', () => stop.abort(), { once: true }); setTimeout(() => { cover(); if (showing === stop) body.classList.add('filming'); }, 150);
-    await c.play(canvas, it, { stop: stop.signal, paper: ink('bg'), cue: (k) => { if (memes()) track ??= aside(); if (sounds[k] && track) meme(sounds[k], track); if (k === 'hit') bang(); else if (k === 'step') knock(420, 0.035, 0.09); }, say: (n) => { if (words[n]) say.textContent = words[n]; say.className = words[n] ? 'on' : ''; } }); cover();
-  } catch (e) { console.warn('No 3D here', e.message); camera = Promise.resolve(null); ok = false; }
-  if (track && stop.signal.aborted) track.gain.linearRampToValueAtTime(0, air.currentTime + 0.12); // skipped, so the sound goes too
-  body.classList.remove('filming'); if (el.open) { el.className = 'out'; await nap(170); el.close(); } showing = null; return ok;
+    root.dataset.filming = ''; el.showModal(); el.addEventListener('close', () => stop.abort(), { once: true }); duck(true);
+    await stage.film(make(), { stop: stop.signal, cue: (k) => { if (memes() && audio.ctx) track ??= aside(); if (sounds[k] && track) meme(sounds[k], track); if (k === 'hit') bang(); else if (k === 'step') play('step'); }, say: (n) => { if (words[n]) say.textContent = words[n]; say.className = words[n] ? 'on' : ''; } }); cover();
+  } catch (e) { console.warn('The kill cam stopped:', e.message); ok = false; }
+  if (track && stop.signal.aborted) track.gain.linearRampToValueAtTime(0, audio.ctx.currentTime + 0.12); // skipped, so the sound goes too
+  duck(false); delete root.dataset.filming; if (el.open) el.close(); showing = null; return ok;
 }
-const killing = (by, whom, move, model, finish, far, cover, moon) => film((c, paint) => c.kill({ model, paint, move, finish, moon }), [moon ?? `${far} steps from home`, `${by} ${LINES[finish][0]} ${whom}${LINES[finish][1]}`], { cover, sounds: { hit: 'fah' }, bang: () => { boom(); navigator.vibrate?.([60, 40, 120]); } });
-const dancing = (winners, text, model, sound) => film((c, paint) => c.party({ model, paint, winners }), [text, text], { sounds: { hit: sound }, bang: chime });
+const BANG = { shatter: () => { play('smash'); play('stone-hit', { vol: 0.7 }); }, sand: () => play('stone-roll-1', { vol: 0.8 }), weightless: () => play('smash', { rate: 0.7, vol: 0.6 }) };
+const killing = (by, whom, move, finish, far, cover, moon) => film(() => stage.kill({ ...move, finish }), [moon ?? `${far} steps from home`, `${by} ${LINES[finish][0]} ${whom}${LINES[finish][1]}`], { cover, sounds: { hit: 'fah' }, bang: () => { (BANG[finish] ?? (() => play('hit')))(); navigator.vibrate?.([60, 40, 120]); } });
+const dancing = (winners, text, sound) => film(() => stage.party(winners), [text, text], { sounds: { hit: sound }, bang: () => { play('clap'); play('cheer'); } });
 // For the shop: the same thing on a board made up for it.
-function practice(dance) {
-  const g = rules.start(4), b = new Board(document.createElement('div'), () => {}), spot = (s, at, p) => b.spot(g.colours[s], at, p);
-  g.at = [dance ? [56, 56, 56, 56] : [14, 7, -1, 56], [30, -1, -1, 3], [44, 4, -1, -1], [47, -1, 9, 20]]; b.setup(g.colours, 0, 4, [], [purse.wear.piece, 'cat', 'plain', 'robot']); b.show(g); // yellow's 44 is square 18
-  return { model: { ...b.model(), box: { x: innerWidth / 2, y: innerHeight / 2, w: Math.min(innerWidth, innerHeight) * 0.92 } }, move: { s: 0, p: 0, path: [14, 15, 16, 17, 18].map((k) => spot(0, k, 0)), hits: [{ s: 2, p: 0, home: spot(2, -1, 0) }] } };
+async function rehearse(kind, id) {
+  if (!stage?.shown) return toast('This needs the 3D board. You can turn it on in Settings.'); const dance = kind === 'dance', g = rules.start(4), b = new Board(document.createElement('div'), () => {}), spot = (s, at, p) => b.spot(g.colours[s], at, p);
+  g.at = [dance ? [56, 56, 56, 56] : [14, 7, -1, 56], [30, -1, -1, 3], [44, 4, -1, -1], [47, -1, 9, 20]]; b.setup(g.colours, 0, 4, [], [purse.wear.piece, 'cat', 'plain', 'robot']); b.show(g); box.close(); stage.setup(b.model(), b.turns); // yellow's 44 is square 18
+  await (dance ? dancing([{ colour: 0, dance: id }], ITEMS.dance[id][0]) : killing('You', 'Yellow', { hero: '0.0', path: [14, 15, 16, 17, 18].map((k) => spot(0, k, 0)), taken: [{ key: '2.0', home: spot(2, -1, 0) }] }, id, rules.HOME - 44));
+  stage.setup(board.model(), board.turns); shop(kind); $(`[data-watch="${id}"]`, box)?.focus();
 }
-const rehearse = (kind, id) => { const { model, move } = practice(kind === 'dance'); return kind === 'dance' ? dancing([{ colour: 0, skin: purse.wear.piece, dance: id }], ITEMS.dance[id][0], model) : killing('You', 'Yellow', move, model, id, rules.HOME - 44); };
-let warmed; const warm = () => { if (warmed) return; warmed = true; setTimeout(async () => { if (memes()) try { mixer(); Object.keys(SOUNDS).forEach((n) => loadMeme(air, n)); } catch { /* no sound here */ }
-  const c = await lens(); if (!c || showing) return; try { const { model, move } = practice(); await c.warm($('#cam canvas'), ['shatter', 'sand'].map((finish) => c.kill({ model, move, finish, paint: inks() }))); } catch { /* it still works, only slower */ } }, 1200); };
 
 // ---------- the die ----------
 const PIPS = { 1: [4], 2: [2, 6], 3: [2, 4, 6], 4: [1, 2, 6, 7], 5: [1, 2, 4, 6, 7], 6: [1, 2, 3, 5, 6, 7] }, FACE = { 1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180] };
@@ -166,17 +176,17 @@ async function show(m) {
   const names = m.seats.map((s) => s.name), skins = m.seats.map((x) => x.wear?.piece), s = JSON.stringify([m.me, names, skins, m.pieces, !!m.mine, m.rules]);
   if (s !== shape) { shape = s; board.setup(colours(m), m.mine ? 0 : m.me, m.pieces, names.map((n, i) => (partner(m, i) ? `${n} (partner)` : n)), skins); board.show(was?.game?.at.length === m.game.at.length && m.ev.length ? was.game : m.game); }
   if (table.verify) await table.verify(m);
-  if (!body.classList.contains('game')) body.className = 'game'; if (camOn()) warm();
+  if (!body.classList.contains('game')) { body.className = 'game'; tint(m, m.game.turn); frame(); }
   if (m.ev.length && jobs < 4 && !document.hidden) for (const e of m.ev) { if (e.is === 'move' && await scene(m, e)) continue; if (!(e.is === 'hit' && m.filmed)) await act(m, e); }
-  else { face(m.game.die); if (m.ev.length) note = tellOf(m, m.ev); }
+  else { face(m.game.die); stage?.shown && m.game.die && stage.dieRest(m.game.die); if (m.ev.length) note = tellOf(m, m.ev); }
   paint(m);
 }
 let note = '';
 // The sky over the board: nothing, the moon rising, or the Blood Moon.
-const bars = [...document.querySelectorAll('[name=theme-color]')].map((el) => [el, el.content]);
+const bars = () => { $('[name=theme-color]').content = root.dataset.sky === 'red' ? '#240608' : { truck: '#1c0c07', lava: '#160606', island: '#8fd6f0' }[place]; };
 function heaven(m, now) {
-  const root = document.documentElement, s = now === 'dawn' ? '' : now ?? '', el = $('#omen'), n = m?.game?.moon ? m.game.moon.end - m.game.turns : 0;
-  if (s || root.dataset.sky) root.dataset.sky = s; bars.forEach(([b, c]) => { b.content = s === 'red' ? '#190607' : c; });
+  const s = now === 'dawn' ? '' : now ?? '', el = $('#omen'), n = m?.game?.moon ? m.game.moon.end - m.game.turns : 0;
+  if (s || root.dataset.sky) root.dataset.sky = s; bars(); moonlight(s === 'red'); stage?.night(s === 'red' ? 1 : s === 'rising' ? 0.45 : 0);
   const say = s === 'rising' ? 'A Blood Moon is rising. After this turn, stars aren’t safe.' : s ? `Blood Moon: stars aren’t safe. ${n < 2 ? 'Last turn' : `${n} turns left`}` : ''; el.hidden = !say; if (el.textContent !== say) el.textContent = say;
 }
 const partner = (m, s) => { const mine = mySeats(m); return !!m.game?.rules.teams && mine.length === 1 && (mine[0] + 2) % 4 === s; };
@@ -190,12 +200,12 @@ const tellOf = (m, ev) => {
 };
 const isMe = (m, s) => (m.mine ? m.mine.length === 1 && m.mine[0] === s : m.me === s);
 async function act(m, e) {
-  if (e.is === 'roll') { tint(m, e.seat); face(e.v, true); rattle(); await nap(board.still.matches ? 250 : 880); note = tellOf(m, [e]); $('#turn').textContent = note; $('#hint').textContent = ''; }
-  if (e.is === 'move') await board.walk(e.seat, e.p, e.from, e.to, () => knock(420, 0.035, 0.07)).then(() => e.to === rules.HOME && m.game.phase !== 'over' && meme('yippee'));
+  if (e.is === 'roll') { tint(m, e.seat); face(e.v, true); play('shake', { vol: 0.7 }); play('roll', { late: 0.24 }); await Promise.all([stage?.shown && stage.throwDie(e.v), nap(board.still.matches ? 250 : 880)]); note = tellOf(m, [e]); $('#turn').textContent = note; $('#hint').textContent = ''; }
+  if (e.is === 'move') await board.walk(e.seat, e.p, e.from, e.to, () => play('step')).then(() => e.to === rules.HOME && m.game.phase !== 'over' && meme('yippee'));
   if (e.is === 'hit') {
-    knock(160, 0.2, 0.2); meme(e.big || e.moon ? 'fah' : 'vine-boom'); if (isMe(m, e.whose)) navigator.vibrate?.(80); await board.back(e.whose, e.p); }
-  if (e.is === 'gem') { board.gem(null); if (isMe(m, e.seat)) chime(); note = tellOf(m, [e]); $('#hint').textContent = note; await nap(450); }
-  if (e.is === 'moon') { heaven(m, e.now); if (e.now !== 'dawn') { knock(92, 1.6, 0.22); setTimeout(knock, 220, 69, 1.9, 0.2); } else chime(); await nap(1800); }
+    play('hit'); meme(e.big || e.moon ? 'fah' : 'vine-boom'); if (isMe(m, e.whose)) navigator.vibrate?.(80); await board.back(e.whose, e.p); }
+  if (e.is === 'gem') { board.gem(null); play('coin', { vol: isMe(m, e.seat) ? 1 : 0.4 }); note = tellOf(m, [e]); $('#hint').textContent = note; await nap(450); }
+  if (e.is === 'moon') { heaven(m, e.now); play(e.now === 'dawn' ? 'bell' : 'thunder', { vol: e.now === 'rising' ? 0.6 : 1 }); await nap(1800); }
   if (e.is === 'three') meme('bruh'); if (e.is === 'stuck' && isMe(m, e.seat)) oops();
   if (e.is === 'three' || e.is === 'stuck' || e.is === 'hit') { note = tellOf(m, [e]); $('#hint').textContent = e.is === 'stuck' ? 'No piece can move' : e.is === 'three' ? 'Three sixes in a row, so the turn is lost' : note; if (e.is !== 'hit') await nap(900); }
 }
@@ -204,10 +214,12 @@ async function scene(m, e) {
   const hits = m.ev.filter((h) => h.is === 'hit'), big = hits.find((h) => h.big) ?? hits.find((h) => h.moon); if (!big || !camOn() || box.open) return false;
   const spot = (s, at, p) => board.spot(hue(m, s), at, p), who = (s, end) => (isMe(m, s) ? end : m.seats[s].name), path = []; for (let k = e.from; k <= e.to; k++) path.push(spot(e.seat, k, e.p));
   const cover = () => board.quietly(() => { board.put(e.seat, e.p, e.to); hits.forEach((h) => board.put(h.whose, h.p, -1)); });
-  m.filmed = await killing(who(big.seat, 'You'), who(big.whose, 'you'), { s: e.seat, p: e.p, path, hits: [big, ...hits.filter((h) => h !== big)].map((h) => ({ s: h.whose, p: h.p, home: spot(h.whose, -1, h.p) })) }, board.model(), m.seats[big.seat].wear?.cam ?? 'shatter', rules.HOME - big.from, cover, big.moon && (rules.SAFE.has(rules.square(hue(m, big.whose), big.from)) ? 'Stars aren’t safe tonight' : big.big ? undefined : 'Caught under the Blood Moon'));
+  m.filmed = await killing(who(big.seat, 'You'), who(big.whose, 'you'), { hero: `${e.seat}.${e.p}`, path, taken: [big, ...hits.filter((h) => h !== big)].map((h) => ({ key: `${h.whose}.${h.p}`, home: spot(h.whose, -1, h.p) })) }, m.seats[big.seat].wear?.cam ?? 'shatter', rules.HOME - big.from, cover, big.moon && (rules.SAFE.has(rules.square(hue(m, big.whose), big.from)) ? 'Stars aren’t safe tonight' : big.big ? undefined : 'Caught under the Blood Moon'));
   if (m.filmed) { cover(); note = tellOf(m, [big]); $('#hint').textContent = note; } return m.filmed;
 }
-const tint = (m, s) => { $('#die').className = `c${hue(m, s)}`; $('#die').dataset.skin = m.seats[s].wear?.die ?? 'glass'; };
+const tint = (m, s) => { $('#die').className = `c${hue(m, s)}`; $('#die').dataset.skin = m.seats[s].wear?.die ?? 'glass'; stage?.dieLook(m.seats[s].wear?.die ?? 'glass', hue(m, s)); };
+// The real button lies over the 3D die.
+const overDie = () => { if (!stage?.shown || !stage.playing) return; const [x, y, w] = stage.dieSpot(), d = $('#die').style; d.left = `${x}px`; d.top = `${y}px`; d.width = d.height = `${w}px`; };
 
 // ---------- the page ----------
 const board = new Board($('#board'), (s, p) => { if (now?.stage === 'play' && myTurn(now) && rules.mover(now.game) === s) { table.send({ t: 'move', p }); board.show(now.game); } });
@@ -215,7 +227,7 @@ let clock;
 function paint(m) {
   clearInterval(clock);
   const play = m.stage === 'play' || m.stage === 'over';
-  $('#play').hidden = !play; $('#talk').hidden = !!m.mine; tasks(m);
+  $('#play').hidden = $('#dock').hidden = !play; $('#talk').hidden = $('#showtalk').hidden = !!m.mine; tasks(m);
   heaven(m, play && m.stage === 'play' ? rules.moon(m.game) : null);
   if (!play) return lobby(m);
   const g = m.game, mine = myTurn(m) && !jobs && !table.lost, over = m.stage === 'over', name = m.seats[g.turn].name, solo = m.mine?.length > 1;
@@ -227,7 +239,7 @@ function paint(m) {
   if (!over && rules.mover(g) !== g.turn && g.phase === 'move' && mine) $('#hint').textContent = `Your pieces are home, so you move ${m.seats[rules.mover(g)].name}’s`;
   document.title = `${mine ? 'Your turn · ' : ''}Fair Ludo`;
   const p = $('#proof'), local = !!m.mine; p.hidden = !m.rolls.length; p.classList.toggle('bad', !proof.ok);
-  p.innerHTML = !proof.ok ? 'A roll didn’t check out. See why' : local ? `${secs(m.rolls.length)} so far` : `${tick}${m.rolls.length === 1 ? 'The first roll' : `All ${m.rolls.length} rolls`} checked on this device`;
+  p.innerHTML = !proof.ok ? 'A roll didn’t check out. See why' : local ? `${secs(m.rolls.length)} so far` : `${tick}${secs(m.rolls.length)} checked`; frame(); overDie();
   const c = $('#clock'); c.hidden = true;
   if (!local && !over && !table.lost && m.left && m.seats[g.turn].on && !m.seats[g.turn].bot) {
     const end = (m.at ??= Date.now() + m.left), step = () => { const left = end - Date.now(); c.hidden = left > 12e3; $('i', c).style.transform = `scaleX(${Math.max(0, left / 12e3)})`; }; step(); clock = setInterval(step, 200);
@@ -237,8 +249,8 @@ function paint(m) {
 }
 const winner = (m) => { const g = m.game, s = g.done[0], mine = mySeats(m); if (!g.rules.teams) return isMe(m, s) ? 'You win' : `${m.seats[s].name} wins`; return mine.length === 1 ? (rules.won(g, mine[0]) ? 'Your team wins' : 'The other team wins') : `${m.seats[s].name} and ${m.seats[(s + 2) % 4].name} win`; };
 function tasks(m) {
-  const mine = mySeats(m), el = $('#tasks'); el.hidden = !m.game?.tally || mine.length !== 1; if (el.hidden) return;
-  const t = m.game.tally[mine[0]]; el.innerHTML = `<h3>Your tasks</h3><ul>${m.game.tasks[mine[0]].map((k) => { const [text, key, n, gems] = rules.TASKS[k], got = Math.min(n, t[key]); return `<li class="${got === n ? 'done' : ''}">${got === n ? tick : `<b>${got}/${n}</b>`}<span>${text}</span><small>${GEM}${gems}</small></li>`; }).join('')}</ul>`;
+  const mine = mySeats(m), el = $('#tasks'); el.hidden = $('#showtasks').hidden = !m.game?.tally || mine.length !== 1; if (el.hidden) return;
+  const t = m.game.tally[mine[0]], left = m.game.tasks[mine[0]].filter((k) => t[rules.TASKS[k][1]] < rules.TASKS[k][2]).length; $('#showtasks span').textContent = left ? `${left} to do` : 'All done'; el.innerHTML = `<h3>Your tasks</h3><ul>${m.game.tasks[mine[0]].map((k) => { const [text, key, n, gems] = rules.TASKS[k], got = Math.min(n, t[key]); return `<li class="${got === n ? 'done' : ''}">${got === n ? tick : `<b>${got}/${n}</b>`}<span>${text}</span><small>${GEM}${gems}</small></li>`; }).join('')}</ul>`;
 }
 
 // ---------- chat and reactions ----------
@@ -248,7 +260,7 @@ function chatter(m) {
   if (m.t === 'slow') return toast('That’s a lot at once. Wait a few seconds.');
   if (quietNow(m.no)) return;
   if (m.t === 'chat') { chats = [...chats.slice(-39), m]; log(); }
-  const s = seatNo(m.no); if (!(m.t === 'react' && cheer(m.face)) && s !== now?.me) knock(m.t === 'chat' ? 720 : 980, 0.06, 0.06); bubble(m.no, s, m.text ?? m.face, m.t === 'react');
+  const s = seatNo(m.no); if (!(m.t === 'react' && cheer(m.face)) && s !== now?.me) play(m.t === 'chat' ? 'bell' : 'click', { vol: 0.5 }); if (m.t === 'chat' && s !== now?.me && !root.dataset.panel) $('#showtalk').classList.add('new'); bubble(m.no, s, m.text ?? m.face, m.t === 'react');
 }
 function bubble(no, s, text, big) { // pops up over that player's corner
   const at = document.querySelector(body.className === 'game' ? `.names [data-seat="${s}"]` : `.seats [data-no="${no}"]`)?.getBoundingClientRect(); if (!at || box.open) return;
@@ -259,12 +271,12 @@ const log = () => { const el = $('#log'); el.innerHTML = chats.length ? chats.fi
 const faces = () => { $('#faces').innerHTML = Object.keys(REACTIONS).filter((k) => owns('talk', k)).flatMap((k) => REACTIONS[k]).map((f) => `<button type="button" data-face="${f}" aria-label="Send ${f}">${f}</button>`).join(''); };
 
 function home(why = '') {
-  table?.close(); table = null; now = null; shape = ''; note = ''; clearInterval(clock); document.title = 'Fair Ludo: play Ludo online with friends, no ads';
-  heaven(); body.className = 'home'; $('#play').hidden = $('#talk').hidden = $('#tasks').hidden = true; let saved = keep.get('here'); if (saved && !saved.game?.tally) saved = keep.drop('here');
-  $('#side').innerHTML = `<h1>Ludo with dice you can check</h1><p class="sub">Send a link, team up, and make every capture a show. No ads and no account.</p>${why ? `<p class="error" role="alert">${esc(why)}</p>` : ''}
+  delete root.dataset.panel;   table?.close(); table = null; now = null; shape = ''; note = ''; clearInterval(clock); document.title = 'Fair Ludo: play Ludo online with friends, no ads';
+  heaven(); body.className = 'home'; $('#play').hidden = $('#dock').hidden = $('#talk').hidden = $('#tasks').hidden = true; let saved = keep.get('here'); if (saved && !saved.game?.tally) saved = keep.drop('here');
+  $('#side').innerHTML = `<div class="brand"><h1>Fair Ludo</h1><p class="sub">Free, no ads, and dice you can check</p></div>${why ? `<p class="error" role="alert">${esc(why)}</p>` : ''}
     <div class="ways"><button type="button" class="main" data-go="new">Play with friends</button><div class="two"><button type="button" data-go="one">On one phone</button><button type="button" data-go="bot">Vs computer</button></div>${saved ? '<button type="button" class="quiet" data-go="back">Carry on with your last game</button>' : ''}</div>
-    <label for="code">Have a room code?</label><form id="enter"><input id="code" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="6 letters and numbers"><button>Join</button></form><p class="error" id="wrong" role="alert" hidden></p>`;
-  const g = rules.start(4); g.at = [[4, 23, -1, -1], [10, 56, -1, 53], [17, -1, -1, 0], [30, 8, -1, 52]]; board.setup(g.colours, 3, 4, []); board.show(g); g.turn = -1;
+    <form id="enter"><input id="code" aria-label="Room code" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Room code"><button>Join</button></form><p class="error" id="wrong" role="alert" hidden></p>${tiles()}`;
+  const g = rules.start(4); g.at = [[4, 23, -1, -1], [10, 56, -1, 53], [17, -1, -1, 0], [30, 8, -1, 52]]; board.setup(g.colours, 3, 4, []); g.turn = -1; board.show(g); frame();
 }
 const HOUSE = [['gate', 'No way home without a capture'], ['blocks', 'Two pieces together can’t be captured'], ['one', 'A 1 also brings a piece out'], ['three', 'Three sixes in a row lose the turn'], ['bonus', 'A capture gives another roll'], ['moon', 'A Blood Moon rises once a game']];
 const modes = (teams) => `<div class="pick" role="group" aria-label="Who against who">${[[false, 'Everyone alone'], [true, 'Teams, 2 vs 2']].map(([v, n]) => `<button type="button" data-rule="teams" data-on="${v}" aria-pressed="${teams === v}">${n}</button>`).join('')}</div>`;
@@ -272,7 +284,7 @@ const odd = (r) => HOUSE.filter(([k]) => r[k] !== rules.USUAL[k]);
 let houseOpen = false;
 const house = (r, mine) => (mine ? `<details class="house" ${houseOpen ? 'open' : ''}><summary>House rules <small>${odd(r).length ? `${odd(r).length} changed` : 'the usual ones'}</small></summary>${HOUSE.map(([k, n]) => `<button type="button" role="switch" data-rule="${k}" data-on="${!r[k]}" aria-checked="${r[k]}"><span>${n}</span><i></i></button>`).join('')}</details>` : odd(r).length ? `<p class="note"><b>House rules:</b> ${odd(r).map(([k, n]) => (r[k] ? n : { three: 'Three sixes in a row are fine', bonus: 'A capture gives no extra roll', moon: 'No Blood Moon' }[k])).join('. ')}.</p>` : '');
 function setup(bot) { // how many play on this phone
-  const s = setup.s ??= { players: 2, pieces: 4, rules: rules.tidy() }; body.className = 'lobby';
+  const s = setup.s ??= { players: 2, pieces: 4, rules: rules.tidy() }; body.className = 'lobby'; frame();
   const pick = (key, all) => `<div class="pick" role="group">${all.map(([v, n]) => `<button type="button" data-set="${key}" data-v="${v}" aria-pressed="${s[key] === v}">${n}</button>`).join('')}</div>`;
   $('#side').innerHTML = `<h2>${bot ? 'Play the computer' : 'Play on one phone'}</h2><p class="sub">${bot ? 'Works without internet.' : 'Pass the phone around, or put it in the middle. Works without internet.'}</p>
     <label>Who against who?</label>${modes(s.rules.teams)}${s.rules.teams ? `<p class="note">${bot ? 'You and a computer against two computers.' : 'Red and yellow against green and blue.'}</p>` : ''}${s.rules.teams ? '' : `<label>${bot ? 'How many computers?' : 'How many of you?'}</label>${pick('players', bot ? [[2, '1'], [3, '2'], [4, '3']] : [[2, '2'], [3, '3'], [4, '4']])}`}<label>How long?</label>${pick('pieces', [[4, 'Full game'], [2, 'Quick, 2 pieces each']])}${house(s.rules, true)}
@@ -280,12 +292,12 @@ function setup(bot) { // how many play on this phone
 }
 const link = () => `${location.origin}/#${table.code}`;
 function ask(code) { // someone opened a link
-  body.className = 'lobby'; $('#play').hidden = $('#talk').hidden = $('#tasks').hidden = true;
+  body.className = 'lobby'; $('#play').hidden = $('#dock').hidden = $('#talk').hidden = $('#tasks').hidden = true; frame();
   $('#side').innerHTML = `<h2>${code ? 'You’re invited to play Ludo' : 'Play with friends'}</h2><form id="me" data-code="${esc(code ?? '')}"><input id="who" aria-label="Your name" maxlength="16" autocomplete="given-name" placeholder="Your name" value="${esc(keep.get('name') ?? '')}"><button class="main">${code ? 'Join' : 'Next'}</button></form><p class="note">Your friends will see this name.</p><p class="error" id="wrong" role="alert" hidden></p>`;
   $('#who').focus();
 }
 function lobby(m) {
-  body.className = 'lobby'; const host = m.host, me = m.seats[m.me], can = m.seats.length > 1 && m.seats.every((s) => s.ready || !s.on), boss = m.seats.find((s) => !s.bot && s.on)?.name;
+  body.className = 'lobby'; frame(); const host = m.host, me = m.seats[m.me], can = m.seats.length > 1 && m.seats.every((s) => s.ready || !s.on), boss = m.seats.find((s) => !s.bot && s.on)?.name;
   document.title = 'Fair Ludo';
   if (m.stage === 'deal') { $('#side').innerHTML = '<h2>Making the dice fair…</h2><p class="sub">Every phone is adding its own secret, so nobody can choose the rolls.</p>'; return; }
   const act = document.activeElement?.dataset, same = act && (act.go ? `[data-go="${act.go}"]` : act.rule ? `[data-rule="${act.rule}"]${act.rule === 'teams' ? `[data-on="${act.on}"]` : ''}` : ''), t = m.rules.teams, bots = m.seats.filter((s) => s.bot).length;
@@ -304,8 +316,8 @@ const lost = () => { history.replaceState(null, '', '/'); home('That room doesn�
 // ---------- boxes ----------
 const box = $('#box'), open = (html, acts = '<button type="button" class="main" data-shut>Close</button>') => { box.innerHTML = `${html}<div class="acts">${acts}</div>`; if (!box.open) box.showModal(); box.scrollTop = 0; };
 async function finish(m) {
-  if (m.game.moon && rules.moon(m.game)) await nap(1500); knock(660, 0.3, 0.15); const g = m.game, t = g.rules.teams, top = t ? g.done.slice(0, 2) : g.done.slice(0, 1), look = (s) => ({ colour: hue(m, s), skin: m.seats[s].wear?.piece, dance: m.seats[s].wear?.dance });
-  await nap(600); if (now !== m) return; const lost = !top.some((s) => isMe(m, s)) && g.done.some((s) => isMe(m, s)), sound = lost ? 'price-is-right-fail' : 'anime-wow'; if (!camOn() || document.hidden || !await dancing(top.map(look), winner(m), board.model(), sound)) meme(sound); if (now !== m) return;
+  if (m.game.moon && rules.moon(m.game)) await nap(1500); const g = m.game, t = g.rules.teams, top = t ? g.done.slice(0, 2) : g.done.slice(0, 1), look = (s) => ({ colour: hue(m, s), skin: m.seats[s].wear?.piece, dance: m.seats[s].wear?.dance }); if (now !== m) return; root.dataset.panel = ''; delete root.dataset.panel;
+  await nap(600); if (now !== m) return; const lost = !top.some((s) => isMe(m, s)) && g.done.some((s) => isMe(m, s)), sound = lost ? 'price-is-right-fail' : 'anime-wow'; if (!camOn() || document.hidden || !await dancing(top.map(look), winner(m), sound)) { meme(sound); play('clap'); } if (now !== m) return;
   const got = purse.paid[m.fair?.tip ?? m.key]?.n;
   open(`<h2 id="boxtitle">${esc(winner(m))}</h2><ol class="places">${g.done.map((s, i) => `<li><i class="c${hue(m, s)}"></i>${esc(m.seats[s].name)}<small>${t ? (i < 2 ? 'Winner' : '') : ['First', 'Second', 'Third', 'Fourth'][i]}</small></li>`).join('')}</ol>${got ? `<p class="got">${GEM}You earned ${got} gems in this game</p>` : ''}${m.mine ? '' : `<p class="note">${proof.ok ? `This device checked all ${m.rolls.length} rolls. Every one was honest.` : esc(proof.why)}</p>`}`, `${m.me >= 0 ? '<button type="button" class="main" data-again>Play again</button>' : ''}<button type="button" data-dice>See the dice</button><button type="button" class="quiet" data-leave>Leave</button>`);
 }
@@ -318,9 +330,12 @@ function shop(kind = shop.kind ?? 'cam', say = '') {
   open(`<div class="top"><h2 id="boxtitle">Gems and looks</h2><b>${GEM}${purse.gems}</b></div><div class="tabs" role="group" aria-label="What to change">${Object.entries(KINDS).map(([k, n]) => `<button type="button" data-kind="${k}" aria-pressed="${k === kind}">${n}</button>`).join('')}</div>
     <ul class="goods">${Object.entries(ITEMS[kind]).map(([id, [name, price]]) => { const has = owns(kind, id), on = kind === 'talk' ? has : purse.wear[kind] === id, short = price - purse.gems; return `<li><span class="view">${view(id)}</span><span>${name}</span>${on ? '<em>In use</em>' : `<button type="button" class="${has ? '' : 'main'}" data-get="${id}" ${!has && short > 0 ? 'disabled' : ''} aria-label="${has ? `Use ${name}` : `Buy ${name} for ${price} gems`}">${has ? 'Use' : `${GEM}${price}`}</button>`}</li>`; }).join('')}</ul>
     <p class="note" role="status">${say || 'Looks never change the dice or the rules. Earn gems from tasks, gems on the board, big captures and finishing games.'}</p>
-    ${kind === 'cam' ? `<button type="button" class="switch" role="switch" data-camera aria-checked="${camOn()}"><span>Show the kill cam on this device</span><i></i></button>` : ''}${kind === 'cam' || kind === 'talk' ? `<button type="button" class="switch" role="switch" data-memes aria-checked="${keep.get('memes') ?? true}"><span>Meme sounds</span><i></i></button>` : ''}
     <details><summary>Move your gems to another device</summary><p>Your gems and looks are saved only in this browser. This code holds a copy of them.</p><div class="acts"><button type="button" data-copycode>Copy my code</button></div><form id="restore"><input id="paste" aria-label="Paste a code" placeholder="Paste a code" autocomplete="off" spellcheck="false"><button>Use it</button></form></details>`);
 }
+// ---------- settings ----------
+const CREDIT = [['truck', 'Jalandhar'], ['lava', 'Drums of the Deep'], ['island', 'Island Meet and Greet'], ['moon', 'Five Armies']].map(([, n]) => `<li>“${n}” Kevin MacLeod (incompetech.com). Licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">Creative Commons: By Attribution 4.0</a>. Shortened.</li>`).join('');
+const settings = () => { const row = (k, on, n, more = '') => `<button type="button" class="switch" role="switch" data-switch="${k}" aria-checked="${on}"><span>${n}${more && `<small>${more}</small>`}</span><i></i></button>`; open(`<h2 id="boxtitle">Settings</h2>${tiles()}<div class="switches">${row('sound', audio.on, 'All sound')}${row('music', audio.music, 'Music')}${row('memes', keep.get('memes') ?? true, 'Meme sounds')}${row('cam', camOn(), 'Kill cam')}${strong() ? row('deep', !flat(), '3D board', 'Turn it off to save battery') : ''}</div><details><summary>Credits</summary><ul>${CREDIT}<li>Recordings from bigsoundbank.com and photographed materials from polyhaven.com, both free for everyone (CC0).</li></ul></details>`); };
+const flip = { sound() { audio.on = !audio.on; keep.set('sound', audio.on); setSound(); tuneIn(); play('click'); }, music() { audio.music = !audio.music; keep.set('music', audio.music); tuneIn(); }, memes() { keep.set('memes', !(keep.get('memes') ?? true)); }, cam() { keep.set('cam', !camOn()); }, deep() { keep.set('flat', !flat()); location.reload(); } };
 const codeOf = () => `LUDO-${btoa(JSON.stringify([purse.gems, purse.own, purse.wear])).replace(/=+$/, '')}`;
 function restore(text) {
   try {
@@ -332,7 +347,7 @@ function restore(text) {
 const worn = () => { table?.send({ t: 'wear', wear: { ...purse.wear } }); faces(); };
 function get(id) {
   const k = shop.kind, price = ITEMS[k][id][1]; let say = '';
-  if (!owns(k, id)) { if (purse.gems < price) return; purse.gems -= price; purse.own.push(`${k}.${id}`); chime(); say = `${ITEMS[k][id][0]} is yours.`; }
+  if (!owns(k, id)) { if (purse.gems < price) return; purse.gems -= price; purse.own.push(`${k}.${id}`); play('coin'); say = `${ITEMS[k][id][0]} is yours.`; }
   if (k in WORN) purse.wear[k] = id; stash(); worn(); shop(k, say);
 }
 function dice() {
@@ -367,10 +382,15 @@ document.addEventListener('submit', async (e) => {
 });
 document.addEventListener('click', async (e) => {
   if (e.target === box) return box.close(); if (e.target.closest('#cam') && !e.target.closest('#skip')) return;
-  const b = e.target.closest('button, a'); if (!b) return; const d = b.dataset;
+  const b = e.target.closest('button, a'); if (!b) return; const d = b.dataset; if (!b.matches('#die, .piece, #sound')) play('click');
   if (b.id === 'die') roll();
   else if (b.id === 'home') { e.preventDefault(); if (now?.stage === 'play') open('<h2 id="boxtitle">Leave this game?</h2><p>You can come back to it. With friends, the computer plays for you while you’re away.</p>', '<button type="button" class="main" data-shut>Keep playing</button><button type="button" data-leave>Leave</button>'); else leave(); }
-  else if (b.id === 'sound') { loud = !loud; keep.set('sound', loud); setSound(); knock(600); }
+  else if (b.id === 'sound') flip.sound();
+  else if (b.id === 'looks') settings();
+  else if (b.id === 'showtalk' || b.id === 'showtasks') { const p = b.id.slice(4); if (root.dataset.panel === p) delete root.dataset.panel; else root.dataset.panel = p; b.classList.remove('new'); if (root.dataset.panel === 'talk') log(); }
+  else if ('close' in d) delete root.dataset.panel;
+  else if (d.world) { const inBox = !!b.closest('#box'); if (d.world !== place) visit(d.world); document.querySelectorAll('[data-world][aria-pressed]').forEach((el) => { el.ariaPressed = el.dataset.world === place; }); if (inBox) b.focus(); }
+  else if (d.switch) { flip[d.switch](); if (d.switch !== 'deep') { settings(); $(`[data-switch="${d.switch}"]`, box).focus(); } }
   else if (b.id === 'rules') rulesBox();
   else if (b.id === 'proof') dice();
   else if (b.id === 'gems') shop();
@@ -378,8 +398,6 @@ document.addEventListener('click', async (e) => {
   else if (d.kind) { shop(d.kind); $(`[data-kind="${d.kind}"]`, box).focus(); }
   else if (d.get) get(d.get);
   else if (d.watch) rehearse(shop.kind, d.watch);
-  else if ('memes' in d) { keep.set('memes', !(keep.get('memes') ?? true)); shop(shop.kind); $('[data-memes]', box).focus(); }
-  else if ('camera' in d) { keep.set('cam', !camOn()); shop('cam'); $('[data-camera]', box).focus(); }
   else if ('copycode' in d) { try { await navigator.clipboard.writeText(codeOf()); shop(shop.kind, 'Copied. Paste it here on your other device.'); } catch { $('#paste').value = codeOf(); $('#paste').select(); } }
   else if (d.face) table.send({ t: 'react', face: d.face });
   else if (d.mute) { const no = +d.mute, s = seatNo(no); if (s !== now?.me) open(`<h2 id="boxtitle">Mute ${esc(chats.find((c) => c.no === no)?.name ?? 'them')}?</h2><p>You won’t see their messages or reactions in this room. They won’t be told.</p>`, `<button type="button" class="main" data-hush="${no}">Mute</button><button type="button" class="quiet" data-shut>Cancel</button>`); }
@@ -409,5 +427,5 @@ const start = () => { if (box.open) box.close(); const c = location.hash.slice(1
 document.addEventListener('toggle', (e) => { if (e.target.matches?.('.house')) houseOpen = e.target.open; }, true);
 addEventListener('popstate', start); addEventListener('hashchange', start);
 addEventListener('visibilitychange', () => { if (!document.hidden && table?.line && table.line.readyState === 3 && !table.over) table.tries = 0; });
-setSound(); stash(); faces(); face(6); start();
+setSound(); stash(); faces(); face(6); start(); visit();
 navigator.serviceWorker?.register('/sw.js').catch(() => {});

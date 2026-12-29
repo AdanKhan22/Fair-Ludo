@@ -23,6 +23,15 @@ export const token = (colour, skin = 'plain') => `<svg viewBox="-10 -10 20 20" a
 export class Board {
   constructor(el, tap) { this.el = el; this.tap = tap; this.turns = 0; this.pieces = new Map(); this.where = new Map(); this.still = matchMedia('(prefers-reduced-motion: reduce)'); }
 
+  get deep() { return !!this.stage?.world && this.stage.shown; }
+  // With a 3D world, the board stands in it. These buttons stay on top, invisible, for taps, keys and screen readers.
+  attach(stage) { this.stage = stage; stage.source = () => (this.where.size ? [this.model(), this.turns] : null); stage.moved = () => this.place(); this.place(); }
+  place(only) {
+    const s = this.stage; if (!this.deep) return; const set = (el, [x, y]) => { el.style.left = `${x}px`; el.style.top = `${y}px`; };
+    for (const [key, b] of only ? [[only, this.pieces.get(only)]] : this.pieces) { const w = this.where.get(key); if (!w || !b) continue; const at = [w.r, w.c], [x, y] = s.spot(at), [, top] = s.spot(at, 1.25 * w.size), [side] = s.spot([w.r, w.c + 0.45 * w.size]), wide = Math.max(44, 2 * (side - x)), low = y + (side - x) * 0.7, high = Math.max(44, low - top); set(b, [x, (low + top) / 2]); b.style.width = `${wide}px`; b.style.height = `${high}px`; }
+    if (!only) this.el.querySelectorAll('.names span').forEach((el) => set(el, s.spot([el.classList.contains('up') ? -1.5 : 15.95, +el.dataset.col])));
+  }
+
   // Where a piece stands, as row and column on the 15 by 15 board.
   spot(colour, at, p) {
     let s;
@@ -57,7 +66,7 @@ export class Board {
         this.el.querySelector('.pieces').append(b); this.pieces.set(`${s}.${p}`, b);
       }
     });
-    this.names(names);
+    this.names(names); this.fresh = true;
   }
   // The same board as plain facts, for the kill cam to build in 3D.
   model() {
@@ -71,26 +80,27 @@ export class Board {
     return { cells, yards, wells, sides, box: { x: box.x + box.width / 2, y: box.y + box.height / 2, w: box.width }, pieces: [...this.where].map(([key, w]) => { const [s, p] = key.split('.').map(Number); return { s, p, ...w, colour: this.colours[s], skin: this.skins[s] }; }) };
   }
   // Moves things without showing it, while the kill cam covers the board.
-  quietly(job) { this.el.classList.add('still'); job(); this.el.offsetWidth; this.el.classList.remove('still'); }
+  quietly(job) { this.quiet = true; this.el.classList.add('still'); job(); this.el.offsetWidth; this.el.classList.remove('still'); this.quiet = false; }
   gem(sq) {
     const el = this.el.querySelector('.gem'), on = sq !== null && sq !== undefined; if (on) { const [r, c] = turnCw(TRACK[sq], this.turns); el.style.left = `${(c + 0.5) / 15 * 100}%`; el.style.top = `${(r + 0.5) / 15 * 100}%`; }
-    el.hidden = !on;
+    el.hidden = !on; this.stage?.gem(on ? turnCw(TRACK[sq], this.turns) : null);
   }
   names(names) {
     this.el.querySelector('.names').innerHTML = '';
     this.colours.forEach((k, s) => {
       const [r, c] = turnCw(turnCw([2.5, 2.5], k), this.turns), el = document.createElement('span');
-      el.className = r < 7 ? 'up' : 'down'; el.dataset.seat = s; el.textContent = names[s] ?? '';
+      el.className = r < 7 ? 'up' : 'down'; el.dataset.seat = s; el.dataset.col = c; el.classList.add(`c${k}`); el.textContent = names[s] ?? '';
       el.style.left = `${(c + 0.5) / 15 * 100}%`; el.style.top = `${(r + 0.5 + 2.4) / 15 * 100}%`;
       this.el.querySelector('.names').append(el);
     });
+    this.place();
   }
 
   put(s, p, at, crowd = [0, 1]) { // crowd: which one of how many on the same square
     const b = this.pieces.get(`${s}.${p}`), [r, c] = this.spot(this.colours[s], at, p), [i, n] = crowd;
     const a = (i / n) * 2 * Math.PI - Math.PI / 2, off = n > 1 ? 0.2 : 0;
-    b.style.left = `${(c + 0.5 + Math.cos(a) * off) / 15 * 100}%`; b.style.top = `${(r + 0.5 + Math.sin(a) * off) / 15 * 100}%`;
-    this.where.set(`${s}.${p}`, { r: r + Math.sin(a) * off, c: c + Math.cos(a) * off, size: at === HOME ? 0.62 : n > 1 ? 0.8 : 1 });
+    const key = `${s}.${p}`, here = { r: r + Math.sin(a) * off, c: c + Math.cos(a) * off, size: at === HOME ? 0.62 : n > 1 ? 0.8 : 1 }; this.where.set(key, here);
+    if (!this.deep) { b.style.left = `${(here.c + 0.5) / 15 * 100}%`; b.style.top = `${(here.r + 0.5) / 15 * 100}%`; } else if (!this.fresh) { this.stage.put(key, here, this.quiet); this.place(key); }
     b.style.setProperty('--size', at === HOME ? 0.62 : n > 1 ? 0.8 : 1); b.style.zIndex = 10 + Math.round(r) + i;
   }
   show(g, live = [], act = false) {
@@ -98,6 +108,8 @@ export class Board {
     const on = new Map();
     g.at.forEach((ps, s) => ps.forEach((at, p) => { const key = at < 0 || at === HOME ? `${s}.${p}` : this.spot(this.colours[s], at, p).join(); if (!on.has(key)) on.set(key, []); on.get(key).push([s, p, at]); }));
     for (const all of on.values()) all.forEach(([s, p, at], i) => this.put(s, p, at, [i, all.length]));
+    if (this.fresh) { this.fresh = false; if (this.deep) { this.stage.setup(this.model(), this.turns); this.place(); } }
+    this.stage?.mark([...this.pieces.keys()].filter((key) => { const [s, p] = key.split('.').map(Number); return act && s === own && live.includes(p); }));
     for (const [key, b] of this.pieces) {
       const [s, p] = key.split('.').map(Number), can = act && s === own && live.includes(p), at = g.at[s][p];
       b.disabled = !can; b.classList.toggle('can', can); if (can) b.style.zIndex = 40 + p;
@@ -107,6 +119,7 @@ export class Board {
   }
 
   async walk(s, p, from, to, step) {
+    if (this.deep) { const key = `${s}.${p}`; this.stage.mark([]); for (let at = from < 0 ? 0 : from + 1; at <= to; at++) { const [r, c] = this.spot(this.colours[s], at, p); this.where.set(key, { r, c, size: 1 }); await this.stage.hop(key, { r, c }, 185); step?.(); } return this.place(key); }
     const b = this.pieces.get(`${s}.${p}`), wait = this.still.matches ? 40 : 140; b.style.setProperty('--size', 1);
     for (let at = from < 0 ? 0 : from + 1; at <= to; at++) {
       this.put(s, p, at); b.style.zIndex = 60; step?.();
@@ -114,5 +127,7 @@ export class Board {
       await new Promise((r) => setTimeout(r, wait));
     }
   }
-  async back(s, p) { const b = this.pieces.get(`${s}.${p}`); b.classList.add('hit'); this.put(s, p, -1); await new Promise((r) => setTimeout(r, 420)); b.classList.remove('hit'); }
+  async back(s, p) {
+    if (this.deep) { const key = `${s}.${p}`, [r, c] = this.spot(this.colours[s], -1, p), w = { r, c, size: 1 }; this.where.set(key, w); await this.stage.back(key, w); return this.place(key); }
+    const b = this.pieces.get(`${s}.${p}`); b.classList.add('hit'); this.put(s, p, -1); await new Promise((r) => setTimeout(r, 420)); b.classList.remove('hit'); }
 }
