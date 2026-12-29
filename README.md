@@ -4,9 +4,9 @@
 
 **[Play Fair Ludo](https://fair-ludo.opensprint.workers.dev)**
 
-![A team game: the dice, quick reactions, chat, your tasks, and the board](docs/fair-ludo.jpg)
+![The three worlds: Truck Art, Lava Arena and Toy Island](docs/fair-ludo.jpg)
 
-![The kill cam: the flat board stands up, a piece shatters on its own square, and the board lies flat again](docs/kill-cam.gif)
+![The kill cam: the camera comes down to the square, a piece shatters under the one that captured it, and the camera goes back](docs/kill-cam.gif)
 
 ## What it does
 
