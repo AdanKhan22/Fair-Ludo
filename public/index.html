@@ -23,7 +23,7 @@
 <main>
   <section id="side"><noscript>Fair Ludo needs JavaScript. Please turn it on.</noscript></section>
   <section id="play" hidden>
-    <div class="say"><p id="turn" role="status"></p><p id="hint"></p><p id="omen" role="status" hidden></p><div id="clock" hidden><i></i></div></div>
+    <div class="say"><p id="match" hidden><b role="timer"></b><span></span></p><p id="turn" role="status"></p><p id="hint"></p><p id="omen" role="status" hidden></p><div id="clock" hidden><i></i></div></div>
     <button type="button" id="die" aria-label="Roll the dice"><span class="cube" aria-hidden="true"></span></button>
   </section>
   <section id="table" aria-label="Ludo board"><div id="board"></div></section>
@@ -35,6 +35,7 @@
   </section>
   <section id="dock" hidden><button type="button" id="showtalk">Chat</button><button type="button" id="showtasks">Tasks <span></span></button><button type="button" id="proof"></button></section>
 </main>
+<p id="shout" role="status"></p>
 <dialog id="box" aria-labelledby="boxtitle"></dialog>
 <dialog id="cam" aria-label="Kill cam"><p id="camsay"></p><button type="button" id="skip">Skip</button></dialog>
 </body>

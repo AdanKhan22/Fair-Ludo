@@ -1,6 +1,6 @@
 // Opens the page without internet, so one phone is enough to play.
-const CACHE = 'fair-ludo-3';
-const FILES = ['/', '/app.css', '/app.js', '/board.js', '/game.js', '/fair.js', '/line.js', '/shop.js', '/cam.js', '/memes.js', '/audio.js', '/stage.js', '/kit.js', '/pieces.js', '/worlds/base.js', '/sounds/fah.mp3', '/sounds/vine-boom.mp3', '/sounds/bruh.mp3', '/sounds/windows-xp-error.mp3', '/sounds/yippee.mp3', '/sounds/anime-wow.mp3', '/sounds/price-is-right-fail.mp3', '/three.js', '/favicon.svg', '/fonts/anek-latin.woff2', '/manifest.webmanifest'];
+const CACHE = 'fair-ludo-4';
+const FILES = ['/', '/app.css', '/app.js', '/board.js', '/game.js', '/mercy.js', '/fair.js', '/line.js', '/shop.js', '/cam.js', '/memes.js', '/audio.js', '/stage.js', '/kit.js', '/pieces.js', '/worlds/base.js', '/sounds/fah.mp3', '/sounds/vine-boom.mp3', '/sounds/bruh.mp3', '/sounds/windows-xp-error.mp3', '/sounds/yippee.mp3', '/sounds/anime-wow.mp3', '/sounds/price-is-right-fail.mp3', '/three.js', '/favicon.svg', '/fonts/anek-latin.woff2', '/manifest.webmanifest'];
 // Pictures, music and sounds of the worlds someone has visited are kept too.
 const LATER = /^\/(worlds|music|sounds|fonts)\//;
 addEventListener('message', (e) => { const all = e.data?.keep; if (Array.isArray(all)) e.waitUntil(caches.open(CACHE).then((c) => Promise.all(all.filter((p) => typeof p === 'string' && LATER.test(p)).map(async (p) => { if (!(await c.match(p))) await c.add(p).catch(() => {}); })))); });

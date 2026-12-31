@@ -4,6 +4,7 @@ import * as T from './three.js';
 import { Crew } from './pieces.js';
 import { V, at3, chance, clamp, cube, ease, mixed, part, Pile, ring, sky, turnedOn, wipe } from './kit.js';
 import { kill, party, rehearse } from './cam.js';
+import { row } from './mercy.js';
 
 const UP = V(0, 1, 0), P = V(), Q = new T.Quaternion(), E = new T.Euler(0, 0, 0, 'YXZ'), nap = (ms) => new Promise((r) => setTimeout(r, ms));
 const SIDES = { 1: [0, 1, 0], 6: [0, -1, 0], 2: [0, 0, 1], 5: [0, 0, -1], 3: [1, 0, 0], 4: [-1, 0, 0] }, DOTS = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, 1], [-1, 1], [1, -1]], 5: [[-1, -1], [1, 1], [-1, 1], [1, -1], [0, 0]], 6: [[-1, -1], [-1, 0], [-1, 1], [1, -1], [1, 0], [1, 1]] };
@@ -68,7 +69,7 @@ export class Stage {
   setup(model, turns) {
     this.model = model; this.turns = turns; const { world: w, crew } = this; if (!w) return; w.deck.rotation.y = -turns * Math.PI / 2; w.deck.children[0].geometry.userData.upright(turns); for (const o of [this.stars, this.wells]) if (o) { o.removeFromParent(); o.geometry.dispose(); }
     const star = new Pile(), well = new Pile(); model.cells.filter((c) => c.star).forEach((c) => star.add(w.star, { at: at3(c.at, w.floor).toArray() })); model.wells.forEach((c) => well.add(w.well, { at: at3(c, w.floor).toArray() })); this.stars = new T.Mesh(star.done(), w.starMat); this.wells = new T.Mesh(well.done(), w.wellMat); for (const o of [this.stars, this.wells]) { o.castShadow = o.receiveShadow = true; this.scene.add(o); }
-    crew.set(model.pieces.map((q) => ({ key: `${q.s}.${q.p}`, colour: q.colour, skin: q.skin }))); model.pieces.forEach((q) => this.put(`${q.s}.${q.p}`, q, true)); this.gem(this.gemAt ?? null); this.shade();
+    crew.set(model.pieces.map((q) => ({ key: `${q.s}.${q.p}`, colour: q.colour, skin: q.skin }))); model.pieces.forEach((q) => this.put(`${q.s}.${q.p}`, q, true)); this.fall(this.rows ?? 0, true); this.gem(this.gemAt ?? null); this.shade();
   }
   put(key, { r, c, size }, now) {
     const p = this.crew?.list.get(key); if (!p) return; const to = at3([r, c], this.world.floor), was = p.pos.clone(), s0 = p.size; if (p.goal && p.goal.distanceTo(to) < 0.001 && p.size === size) return; p.goal = to; const far = was.distanceTo(to);
@@ -76,6 +77,23 @@ export class Stage {
   }
   async hop(key, { r, c }, long, high = 0.62) { const p = this.crew.list.get(key), to = at3([r, c], this.world.floor), from = p.pos.clone(), s0 = p.size; p.goal = to; await this.run(long, (x) => { p.pos.copy(from).lerp(to, ease(x) * 0.5 + x * 0.5); p.pos.y += 4 * x * (1 - x) * high; p.size = mixed(s0, 1, x); p.squash = x < 0.2 ? 1 + x * 0.45 : 1 + 0.09 * (1 - x) - 0.12 * part(x, 0.86, 0.96) + 0.12 * part(x, 0.96, 1); this.crew.sync(); }); }
   async back(key, where) { const p = this.crew.list.get(key), to = at3([where.r, where.c], this.world.floor), from = p.pos.clone(); p.goal = to; this.burst(from, this.world.paint[p.colour]); await this.run(720, (x) => { const e = ease(x); p.pos.copy(from).lerp(to, e); p.pos.y += 4 * e * (1 - e) * 2.6; p.turn = e * Math.PI * 2; p.size = mixed(p.size, where.size, x); this.crew.sync(); }); p.turn = 0; }
+  // ---------- No Mercy ----------
+  // Hit: pressed flat and gone in less than half a second, then back in its yard, small to big.
+  async slay(key, where) { const p = this.crew.list.get(key), to = at3([where.r, where.c], this.world.floor), from = p.pos.clone(), s0 = p.size; p.goal = to; this.burst(from, this.world.paint[p.colour], 1.25); await this.run(380, (x) => { const a = part(x, 0, 0.34), b = ease(part(x, 0.45, 1)); p.pos.copy(x < 0.4 ? from : to); p.squash = x < 0.4 ? 1 - 0.8 * a : 1; p.size = x < 0.4 ? s0 * (1 - part(x, 0.25, 0.38)) + 0.0001 : where.size * b + 0.0001; this.crew.sync(); }); }
+  // Back on the board, or down with a square that falls.
+  async rise(key, where) { const p = this.crew.list.get(key), to = at3([where.r, where.c], this.world.floor); p.goal = to; await this.run(330, (x) => { const e = ease(x); p.pos.copy(to); p.pos.y += 1.1 * (1 - e); p.size = where.size * e + 0.0001; this.crew.sync(); }); }
+  async sink(key, where) { const p = this.crew.list.get(key), to = at3([where.r, where.c], this.world.floor), from = p.pos.clone(), s0 = p.size; p.goal = to; await this.run(1000, (x) => { const e = part(x, 0.1, 0.7) ** 2, up = ease(part(x, 0.75, 1)); p.pos.copy(up ? to : from); if (!up) p.pos.y -= 1.7 * e; p.size = up ? where.size * up : s0 * (1 - part(x, 0.6, 0.74)) + 0.0001; this.crew.sync(); }); }
+  // The outer rows of squares go down into the board. 0 puts them all back.
+  fall(rows, now) {
+    this.rows = rows; const g = this.world?.deck.children[0].geometry, u = g?.userData; if (!g || (u.rows ?? 0) === rows) return; const old = rows > (u.rows ?? 0) ? u.rows ?? 0 : 0, P = g.attributes.position, was = u.was ??= P.array.slice(); u.rows = rows; if (!old) { P.array.set(was); P.needsUpdate = true; }
+    const go = Array.from({ length: 72 }, (_, i) => [i, i < 52 ? row(i) : 1 + Math.floor((i - 52) / 4)]).filter(([, r]) => r < rows && r >= old), sinkTo = (x) => { for (const [i] of go) { const d = 1.2 * part(x, (i * 7 % 12) / 24, 0.5 + (i * 7 % 12) / 24) ** 2; for (let k = i * u.tile; k < (i + 1) * u.tile; k++) P.array[k * 3 + 1] = was[k * 3 + 1] - d; } P.needsUpdate = true; };
+    if (now) { sinkTo(1); return this.shade(); } return this.run(1000, sinkTo);
+  }
+  // Rings on the squares a piece can go to: gold for an empty one, red for a kill.
+  aim(all) {
+    if (!this.world) return; if (!this.aims || this.aims.parent !== this.scene) { this.aims = new T.InstancedMesh(new Pile().add(ring(0.42, 0.055, 0, 32)).add(ring(0.2, 0.035, 0, 24)).done(), new T.MeshBasicMaterial(), 16); this.aims.frustumCulled = false; this.scene.add(this.aims); }
+    const m = this.aims; all.slice(0, 16).forEach(({ cell, kill }, k) => { O.position.copy(at3(cell, this.world.floor + 0.05)); O.rotation.set(0, 0, 0); O.scale.setScalar(kill ? 1.25 : 1); O.updateMatrix(); m.setMatrixAt(k, O.matrix); m.setColorAt(k, new T.Color(kill ? '#ff2d1c' : '#ffd36a')); }); m.count = Math.min(16, all.length); m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; this.touch();
+  }
   mark(keys) { let k = 0; for (const key of keys) { const p = this.crew?.list.get(key); if (p) { O.position.copy(p.pos); O.position.y += 0.03; O.scale.setScalar(p.size); O.rotation.set(0, 0, 0); O.updateMatrix(); this.marks.setMatrixAt(k++, O.matrix); } } if (this.marks) { this.marks.count = k; this.marks.visible = k > 0; this.marks.instanceMatrix.needsUpdate = true; this.touch(); } }
   marksMake() { this.marks = new T.InstancedMesh(ring(0.47, 0.05, 0, 36), new T.MeshBasicMaterial({ color: this.world.markColor }), 4); this.marks.visible = false; this.marks.frustumCulled = false; this.scene.add(this.marks); }
   gemMake() { const g = new T.CylinderGeometry(0.34, 0.2, 0.12, 6).toNonIndexed(), h = new T.ConeGeometry(0.34, 0.42, 6).rotateX(Math.PI).toNonIndexed(), p = new Pile().add(g, { at: [0, 0.27, 0] }).add(h, { at: [0, 0, 0] }).done(); p.computeVertexNormals(); this.jewel = new T.Mesh(p, new T.MeshPhysicalMaterial({ color: '#19c9b4', roughness: 0.06, metalness: 0.1, emissive: '#0a8f86', emissiveIntensity: 0.55, clearcoat: 1, flatShading: true })); this.jewel.castShadow = true; this.jewel.visible = false; this.scene.add(this.jewel); }

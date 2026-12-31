@@ -1,5 +1,6 @@
 // Draws the board and moves the pieces. Your own colour always sits at the bottom left.
 import { HOME, SAFE, mover } from './game.js';
+import { row } from './mercy.js';
 
 const TRACK = [];
 for (const [r, c, dr, dc, n] of [[6, 1, 0, 1, 5], [5, 6, -1, 0, 6], [0, 7, 0, 1, 1], [0, 8, 1, 0, 6], [6, 9, 0, 1, 6], [7, 14, 0, 0, 1], [8, 14, 0, -1, 6], [9, 8, 1, 0, 6], [14, 7, 0, 0, 1], [14, 6, -1, 0, 6], [8, 5, 0, -1, 6], [7, 0, 0, 0, 1], [6, 0, 0, 0, 1]]) for (let i = 0; i < n; i++) TRACK.push([r + dr * i, c + dc * i]);
@@ -29,24 +30,25 @@ export class Board {
   place(only) {
     const s = this.stage; if (!this.deep) return; const set = (el, [x, y]) => { el.style.left = `${x}px`; el.style.top = `${y}px`; };
     for (const [key, b] of only ? [[only, this.pieces.get(only)]] : this.pieces) { const w = this.where.get(key); if (!w || !b) continue; const at = [w.r, w.c], [x, y] = s.spot(at), [, top] = s.spot(at, 1.25 * w.size), [side] = s.spot([w.r, w.c + 0.45 * w.size]), wide = Math.max(44, 2 * (side - x)), low = y + (side - x) * 0.7, high = Math.max(44, low - top); set(b, [x, (low + top) / 2]); b.style.width = `${wide}px`; b.style.height = `${high}px`; }
-    if (!only) this.el.querySelectorAll('.names span').forEach((el) => set(el, s.spot([el.classList.contains('up') ? -1.5 : 15.95, +el.dataset.col])));
+    if (!only) this.el.querySelectorAll('.aim').forEach((el) => { const at = el.dataset.at.split(',').map(Number), [x, y] = s.spot(at), [side] = s.spot([at[0], at[1] + 0.5]), a = Math.max(44, 2 * (side - x)); set(el, [x, y]); el.style.width = el.style.height = `${a}px`; });
+    if (!only) this.el.querySelectorAll('.names > span').forEach((el) => set(el, s.spot([el.classList.contains('up') ? -1.5 : 15.95, +el.dataset.col])));
   }
 
   // Where a piece stands, as row and column on the 15 by 15 board.
   spot(colour, at, p) {
-    let s;
+    let s; if (this.loop && at > 51) at -= 10; // No Mercy counts its last lane from 61, because its ring goes all the way round
     if (at < 0) s = turnCw((this.count === 2 ? PAIR : YARD)[p], colour);
     else if (at === HOME) s = turnCw(END[p], colour);
-    else if (at > 50) s = turnCw([7, at - 50], colour);
+    else if (at > 50 && !(this.loop && at === 51)) s = turnCw([7, at - 50], colour);
     else s = TRACK[(colour * 13 + at) % 52];
     return turnCw(s, this.turns);
   }
 
-  setup(colours, mine, count, names, skins = []) {
-    this.colours = colours; this.count = count; this.skins = skins; this.where.clear(); this.turns = (3 - (mine >= 0 ? colours[mine] : 3) + 4) % 4;
+  setup(colours, mine, count, names, skins = [], loop = false) { // loop: No Mercy, where nothing is safe
+    this.loop = loop; this.rows = 0; this.stage?.fall(0); this.colours = colours; this.count = count; this.skins = skins; this.where.clear(); this.turns = (3 - (mine >= 0 ? colours[mine] : 3) + 4) % 4;
     const box = ([r, c], cls, extra = '') => `<rect class="${cls}" x="${c * 10 + 0.45}" y="${r * 10 + 0.45}" width="9.100" height="9.100" rx="1.900"/>${extra}`, at = (cell) => turnCw(cell, this.turns);
     const star = ([r, c]) => `<path class="star" d="M0-3 .9-1.100 3-.9 1.400.5 1.900 2.700 0 1.500-1.900 2.700-1.400.5-3-.9-.9-1.100z" transform="translate(${c * 10 + 5} ${r * 10 + 5})"/>`;
-    let svg = TRACK.map((cell, i) => { const s = i % 13 === 0 ? i / 13 : -1; return box(at(cell), s >= 0 ? `c${s}` : 'cell', SAFE.has(i) && s < 0 ? star(at(cell)) : ''); }).join('');
+    let svg = TRACK.map((cell, i) => { const s = i % 13 === 0 ? i / 13 : -1; return box(at(cell), s >= 0 ? `c${s}` : 'cell', SAFE.has(i) && s < 0 && !loop ? star(at(cell)) : ''); }).join('');
     for (let k = 0; k < 4; k++) {
       for (let i = 1; i < 6; i++) svg += box(at(turnCw([7, i], k)), `c${k}`);
       const [r, c] = at(turnCw([2.5, 2.5], k)), x = c * 10 - 25, y = r * 10 - 25, used = colours.includes(k);
@@ -56,7 +58,7 @@ export class Board {
       const side = (k + this.turns) % 4, tri = [[q[3], q[0]], [q[0], q[1]], [q[1], q[2]], [q[2], q[3]]][side];
       svg += `<path class="c${k}" d="M75 75L${tri[0]}L${tri[1]}z"/>`;
     }
-    this.el.innerHTML = `<svg viewBox="0 0 150 150" aria-hidden="true">${svg}</svg><div class="gem" hidden>${GEM}</div><div class="names"></div><div class="pieces"></div>`;
+    this.el.innerHTML = `<svg viewBox="0 0 150 150" aria-hidden="true">${svg}</svg><div class="gem" hidden>${GEM}</div><div class="names"></div><div class="pieces"></div><div class="aims"></div>`;
     this.pieces.clear();
     colours.forEach((colour, s) => {
       for (let p = 0; p < count; p++) {
@@ -70,7 +72,7 @@ export class Board {
   }
   // The same board as plain facts, for the kill cam to build in 3D.
   model() {
-    const at = (cell) => turnCw(cell, this.turns), cells = TRACK.map((cell, i) => ({ at: at(cell), colour: i % 13 === 0 ? i / 13 : -1, star: SAFE.has(i) && i % 13 !== 0 })), yards = [], wells = [], sides = [];
+    const at = (cell) => turnCw(cell, this.turns), cells = TRACK.map((cell, i) => ({ at: at(cell), colour: i % 13 === 0 ? i / 13 : -1, star: SAFE.has(i) && i % 13 !== 0 && !this.loop })), yards = [], wells = [], sides = [];
     for (let k = 0; k < 4; k++) {
       for (let i = 1; i < 6; i++) cells.push({ at: at(turnCw([7, i], k)), colour: k });
       const used = this.colours.includes(k); yards.push({ at: at(turnCw([2.5, 2.5], k)), colour: used ? k : -1 }); sides[(k + this.turns) % 4] = k;
@@ -109,13 +111,36 @@ export class Board {
     g.at.forEach((ps, s) => ps.forEach((at, p) => { const key = at < 0 || at === HOME ? `${s}.${p}` : this.spot(this.colours[s], at, p).join(); if (!on.has(key)) on.set(key, []); on.get(key).push([s, p, at]); }));
     for (const all of on.values()) all.forEach(([s, p, at], i) => this.put(s, p, at, [i, all.length]));
     if (this.fresh) { this.fresh = false; if (this.deep) { this.stage.setup(this.model(), this.turns); this.place(); } }
+    if (this.loop) this.fall(g.gone, true);
     this.stage?.mark([...this.pieces.keys()].filter((key) => { const [s, p] = key.split('.').map(Number); return act && s === own && live.includes(p); }));
     for (const [key, b] of this.pieces) {
       const [s, p] = key.split('.').map(Number), can = act && s === own && live.includes(p), at = g.at[s][p];
       b.disabled = !can; b.classList.toggle('can', can); if (can) b.style.zIndex = 40 + p;
-      b.setAttribute('aria-label', `${NAMES[this.colours[s]]} piece ${p + 1}, ${at < 0 ? 'in the yard' : at === HOME ? 'home' : `${HOME - at} from home`}`);
+      b.setAttribute('aria-label', `${NAMES[this.colours[s]]} piece ${p + 1}, ${at < 0 ? 'in the yard' : at === HOME ? 'home' : this.loop ? 'on the board' : `${HOME - at} from home`}`);
     }
-    this.el.querySelectorAll('.names span').forEach((el) => el.classList.toggle('now', +el.dataset.seat === g.turn && g.phase !== 'over'));
+    this.el.querySelectorAll('.names > span').forEach((el) => el.classList.toggle('now', +el.dataset.seat === g.turn && g.phase !== 'over'));
+  }
+
+  // ---------- No Mercy ----------
+  async run(s, p, path, long, step) { // along the squares the rules give, because some have fallen
+    const key = `${s}.${p}`, b = this.pieces.get(key); this.stage?.mark([]); b.style.zIndex = 60; b.style.setProperty('--size', 1);
+    for (const at of path.slice(1)) { const [r, c] = this.spot(this.colours[s], at, p); this.where.set(key, { r, c, size: 1 }); if (this.deep) await this.stage.hop(key, { r, c }, long, 0.45); else { b.style.left = `${(c + 0.5) / 15 * 100}%`; b.style.top = `${(r + 0.5) / 15 * 100}%`; await new Promise((ok) => setTimeout(ok, long)); } step?.(); }
+    if (this.deep) this.place(key);
+  }
+  async change(how, s, p, at) { // slay, rise or sink
+    const key = `${s}.${p}`, [r, c] = this.spot(this.colours[s], at, p), w = { r, c, size: 1 }; this.where.set(key, w); if (this.deep) { await this.stage[how](key, w); return this.place(key); }
+    const b = this.pieces.get(key), out = how !== 'rise' && !this.still.matches && b.animate([{ opacity: 1 }, { opacity: 0, scale: how === 'slay' ? '1.5 .3' : '.5' }], { duration: how === 'slay' ? 190 : 600 }); if (out) await out.finished; this.quietly(() => this.put(s, p, at)); if (!this.still.matches) await b.animate([{ opacity: 0, scale: '.4' }, { opacity: 1, scale: '1' }], 200).finished;
+  }
+  fall(rows, now) {
+    if (rows === this.rows) return; this.rows = rows; const all = this.el.querySelectorAll('svg > rect'); for (let i = 0; i < 52; i++) all[i].classList.toggle('gone', row(i) < rows); for (let k = 0; k < 4; k++) for (let i = 1; i < 6; i++) all[51 + k * 6 + i].classList.toggle('gone', i < rows); return this.stage?.fall(rows, now);
+  }
+  // Squares to tap. all: [{ s, at, kill, label, go }]
+  aim(all) {
+    const box = this.el.querySelector('.aims'); if (!all.length && !box.firstChild) return; const list = all.map((a) => ({ ...a, cell: this.spot(this.colours[a.s], a.at, 0) }));
+    box.replaceChildren(...list.map((a) => { const b = document.createElement('button'), [r, c] = a.cell; b.type = 'button'; b.className = a.kill ? 'aim kill' : 'aim'; b.dataset.at = a.cell; b.ariaLabel = a.label; b.style.left = `${(c + 0.5) / 15 * 100}%`; b.style.top = `${(r + 0.5) / 15 * 100}%`; b.addEventListener('click', a.go); return b; })); if (this.deep) this.place(); this.stage?.aim(list);
+  }
+  score(all) { // all: [{ n, hot }] for each player, on their name
+    this.el.querySelectorAll('.names > span').forEach((el) => { const { n, hot } = all[el.dataset.seat], b = el.querySelector('b') ?? el.insertBefore(document.createElement('b'), el.firstChild); b.textContent = n; el.classList.toggle('hot', hot); });
   }
 
   async walk(s, p, from, to, step) {

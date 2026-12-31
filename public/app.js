@@ -1,5 +1,6 @@
 import { Board, GEM, NAMES, token } from './board.js';
 import * as rules from './game.js';
+import * as mercy from './mercy.js';
 import { check, die as work, hex, mix, plain, print, rand } from './fair.js';
 import { open as dial } from './line.js';
 import { ITEMS, REACTIONS, WORN, dress, surprise } from './shop.js';
@@ -97,6 +98,7 @@ function face(v, rolling) {
 // ---------- a table: online, or on this phone ----------
 let table = null, now = null, busy = Promise.resolve(), jobs = 0, shape = '', proof = { n: 0, ok: true };
 const myTurn = (m) => m.stage === 'play' && (m.mine ? m.mine.includes(m.game.turn) : m.game.turn === m.me);
+const wild = (m) => m?.mode === 'mercy'; // No Mercy
 const colours = (m) => rules.COLOURS[Math.max(2, m.seats.length)], hue = (m, s) => colours(m)[s];
 
 class Online { // the server keeps the game; this phone checks the dice
@@ -138,16 +140,18 @@ class Online { // the server keeps the game; this phone checks the dice
 }
 
 class Here { // one phone, or against the computer. No internet needed.
-  constructor(m) { this.m = m; setTimeout(() => this.tell([]), 0); }
-  static fresh(players, bots, pieces, house) {
+  constructor(m, go) { this.m = m; setTimeout(() => this.tell(go ? [{ is: 'go' }] : []), 0); }
+  static fresh(players, bots, pieces, house, mode = 'classic') {
+    if (mode === 'mercy') { const people = players - bots; if (mercy.HOUSE.fill) players = 4; bots = players - people; pieces = 4; }
     const seats = Array.from({ length: players }, (_, s) => { const bot = s >= players - bots; return { no: s, wear: bot ? surprise() : purse.wear, name: bot ? (bots > 1 ? `Computer ${s - (players - bots) + 1}` : 'Computer') : bots && players - bots === 1 ? 'You' : NAMES[rules.COLOURS[players][s]], bot, on: true }; });
-    return { t: 'room', stage: 'play', key: hex(rand(8)), seats, mine: seats.flatMap((s, i) => (s.bot ? [] : [i])), me: 0, pieces, rules: rules.tidy(house), rolls: '', by: '', game: rules.start(players, pieces, rand(1)[0] % players, rules.tidy(house), new DataView(rand(4).buffer).getUint32(0)) };
+    return { t: 'room', stage: 'play', mode, key: hex(rand(8)), seats, mine: seats.flatMap((s, i) => (s.bot ? [] : [i])), me: 0, pieces, rules: rules.tidy(house), rolls: '', by: '', game: mode === 'mercy' ? mercy.start(players, rand(1)[0] % players) : rules.start(players, pieces, rand(1)[0] % players, rules.tidy(house), new DataView(rand(4).buffer).getUint32(0)) };
   }
   send(m) {
     const g = this.m.game;
     if (m.t === 'wear') { this.m.mine.forEach((s) => { this.m.seats[s].wear = m.wear; }); if (!jobs) this.tell([]); return; }
-    if (m.t === 'again') { this.going = false; this.m = Here.fresh(g.at.length, this.m.seats.filter((s) => s.bot).length, this.m.pieces, this.m.rules); return this.tell([]); }
+    if (m.t === 'again') { this.going = false; this.m = Here.fresh(g.at.length, this.m.seats.filter((s) => s.bot).length, this.m.pieces, this.m.rules, this.m.mode); return this.tell(wild(this.m) ? [{ is: 'go' }] : []); }
     if (!this.m.mine.includes(g.turn) || jobs) return;
+    if (wild(this.m)) return this.fight(m.t === 'roll' ? undefined : m, m.t);
     this.act(m.t === 'roll' ? null : m.p);
   }
   act(p) {
@@ -158,36 +162,55 @@ class Here { // one phone, or against the computer. No internet needed.
     this.tell(ev);
   }
   tell(ev) {
-    if (this.over) return;
+    if (this.over) return; if (wild(this.m)) this.wind(ev);
     if (this.m.stage === 'over') keep.drop('here'); else keep.set('here', this.m);
     hear({ ...structuredClone(this.m), ev });
     if (ev.length || !this.going) this.going = true; else return;
+    if (wild(this.m)) { busy.then(() => this.think()); return; }
     if (this.m.stage === 'play' && this.m.seats[this.m.game.turn].bot) busy.then(() => nap(450)).then(() => !this.over && this.act(this.m.game.phase === 'roll' ? null : rules.pick(this.m.game)));
   }
-  close() { this.over = true; }
+  close() { this.over = true; clearTimeout(this.alarm); }
+  // ---------- No Mercy on this device: the same clock the server keeps ----------
+  wind(ev) { this.since = Date.now(); this.free = mercy.still(ev); }
+  used() { return Math.max(0, Date.now() - this.since - this.free); }
+  // The katana cam was skipped or is turned off: the clock goes on at once.
+  thaw() { this.free = Math.min(this.free, Date.now() - this.since); }
+  think() {
+    if (this.over || jobs || this.rest || this.m.stage !== 'play') return; clearTimeout(this.alarm); const g = this.m.game, bot = this.m.seats[g.turn].bot, long = bot ? (g.phase === 'roll' ? 200 : 520) : g.phase === 'roll' ? mercy.TURN : Math.max(mercy.PICK, mercy.TURN - (this.spent ?? 0));
+    this.from = Date.now(); const due = this.from + Math.min(long, Math.max(0, g.clock - this.used())); this.alarm = setTimeout(() => this.fight(), due - this.from); if (!bot) fuse(due);
+  }
+  fight(o, kind = this.m.game.phase) {
+    const m = this.m, g = m.game; if (this.over || jobs || m.stage !== 'play' || kind !== g.phase) return; clearTimeout(this.alarm); let ev = mercy.spend(g, this.used());
+    if (g.phase === 'roll') { const v = plain(); m.rolls += v; m.by += g.turn; this.spent = Date.now() - this.from; ev = mercy.roll(g, v); } else if (g.phase === 'move') { const it = o ?? (m.seats[g.turn].bot ? mercy.pick(g) : mercy.guess(g)); ev = mercy.move(g, it.p, it.d); if (!ev.length) return this.wind([]), this.think(); }
+    if (g.phase === 'over') m.stage = 'over'; this.tell(ev);
+  }
+  // The game waits while the page is out of sight.
+  sleep(on) { if (!wild(this.m) || this.over || this.m.stage !== 'play') return; if (on) { this.rest = Date.now(); clearTimeout(this.alarm); } else if (this.rest) { this.since += Date.now() - this.rest; watch.at += Date.now() - this.rest; this.rest = 0; busy.then(() => this.think()); } }
 }
 
 // ---------- what happened, shown in order ----------
-function hear(m) { jobs++; busy = busy.then(() => show(m)).catch(console.error).finally(() => { jobs--; if (!jobs && now) paint(now); }); }
+function hear(m) { m.got = Date.now(); jobs++; busy = busy.then(() => show(m)).catch(console.error).finally(() => { jobs--; if (!jobs && now) paint(now); }); }
 async function show(m) {
   if (!table || (m.mine ? !(table instanceof Here) : table instanceof Here)) return;
   const was = now; now = m;
   if (m.stage === 'lobby' || m.stage === 'deal') { shape = ''; proof = { n: 0, ok: true }; return paint(m); }
-  const names = m.seats.map((s) => s.name), skins = m.seats.map((x) => x.wear?.piece), s = JSON.stringify([m.me, names, skins, m.pieces, !!m.mine, m.rules]);
-  if (s !== shape) { shape = s; board.setup(colours(m), m.mine ? 0 : m.me, m.pieces, names.map((n, i) => (partner(m, i) ? `${n} (partner)` : n)), skins); board.show(was?.game?.at.length === m.game.at.length && m.ev.length ? was.game : m.game); }
+  if (wild(m)) wound(m);
+  const names = m.seats.map((s) => s.name), skins = m.seats.map((x) => (wild(m) ? 'plain' : x.wear?.piece)), s = JSON.stringify([m.mode, m.me, names, skins, m.pieces, !!m.mine, m.rules]);
+  if (s !== shape) { shape = s; board.setup(colours(m), m.mine ? 0 : m.me, m.pieces, names.map((n, i) => (partner(m, i) ? `${n} (partner)` : n)), skins, wild(m)); board.show(was?.game?.at.length === m.game.at.length && m.ev.length ? was.game : m.game); }
   if (table.verify) await table.verify(m);
   if (!body.classList.contains('game')) { body.className = 'game'; tint(m, m.game.turn); frame(); }
-  if (m.ev.length && jobs < 4 && !document.hidden) for (const e of m.ev) { if (e.is === 'move' && await scene(m, e)) continue; if (!(e.is === 'hit' && m.filmed)) await act(m, e); }
-  else { face(m.game.die); stage?.shown && m.game.die && stage.dieRest(m.game.die); if (m.ev.length) note = tellOf(m, m.ev); }
+  if (wild(m) && m.ev.length && jobs < 5 && !document.hidden) await brawl(m);
+  else if (m.ev.length && jobs < 4 && !document.hidden) for (const e of m.ev) { if (e.is === 'move' && await scene(m, e)) continue; if (!(e.is === 'hit' && m.filmed)) await act(m, e); }
+  else { face(m.game.die); stage?.shown && m.game.die && stage.dieRest(m.game.die); if (m.ev.length) note = wild(m) ? '' : tellOf(m, m.ev); }
   paint(m);
 }
 let note = '';
 // The sky over the board: nothing, the moon rising, or the Blood Moon.
 const bars = () => { $('[name=theme-color]').content = root.dataset.sky === 'red' ? '#240608' : { truck: '#1c0c07', lava: '#160606', island: '#8fd6f0' }[place]; };
 function heaven(m, now) {
-  const s = now === 'dawn' ? '' : now ?? '', el = $('#omen'), n = m?.game?.moon ? m.game.moon.end - m.game.turns : 0;
+  if (wild(m)) now = ['play', 'over'].includes(m.stage) ? 'red' : null; const s = now === 'dawn' ? '' : now ?? '', el = $('#omen'), n = m?.game?.moon ? m.game.moon.end - m.game.turns : 0;
   if (s || root.dataset.sky) root.dataset.sky = s; bars(); moonlight(s === 'red'); stage?.night(s === 'red' ? 1 : s === 'rising' ? 0.45 : 0);
-  const say = s === 'rising' ? 'A Blood Moon is rising. After this turn, stars aren’t safe.' : s ? `Blood Moon: stars aren’t safe. ${n < 2 ? 'Last turn' : `${n} turns left`}` : ''; el.hidden = !say; if (el.textContent !== say) el.textContent = say;
+  const say = wild(m) ? '' : s === 'rising' ? 'A Blood Moon is rising. After this turn, stars aren’t safe.' : s ? `Blood Moon: stars aren’t safe. ${n < 2 ? 'Last turn' : `${n} turns left`}` : ''; el.hidden = !say; if (el.textContent !== say) el.textContent = say;
 }
 const partner = (m, s) => { const mine = mySeats(m); return !!m.game?.rules.teams && mine.length === 1 && (mine[0] + 2) % 4 === s; };
 const tellOf = (m, ev) => {
@@ -222,32 +245,33 @@ const tint = (m, s) => { $('#die').className = `c${hue(m, s)}`; $('#die').datase
 const overDie = () => { if (!stage?.shown || !stage.playing) return; const [x, y, w] = stage.dieSpot(), d = $('#die').style; d.left = `${x}px`; d.top = `${y}px`; d.width = d.height = `${w}px`; };
 
 // ---------- the page ----------
-const board = new Board($('#board'), (s, p) => { if (now?.stage === 'play' && myTurn(now) && rules.mover(now.game) === s) { table.send({ t: 'move', p }); board.show(now.game); } });
+const board = new Board($('#board'), (s, p) => { if (wild(now)) return choose(p); if (now?.stage === 'play' && myTurn(now) && rules.mover(now.game) === s) { table.send({ t: 'move', p }); board.show(now.game); } });
 let clock;
 function paint(m) {
   clearInterval(clock);
   const play = m.stage === 'play' || m.stage === 'over';
   $('#play').hidden = $('#dock').hidden = !play; $('#talk').hidden = $('#showtalk').hidden = !!m.mine; tasks(m);
-  heaven(m, play && m.stage === 'play' ? rules.moon(m.game) : null);
+  heaven(m, play && m.stage === 'play' && !wild(m) ? rules.moon(m.game) : null);
   if (!play) return lobby(m);
   const g = m.game, mine = myTurn(m) && !jobs && !table.lost, over = m.stage === 'over', name = m.seats[g.turn].name, solo = m.mine?.length > 1;
-  body.className = 'game'; tint(m, g.turn); board.show(g, mine && g.phase === 'move' ? rules.options(g) : [], mine);
-  document.querySelectorAll('.names span').forEach((el) => el.classList.toggle('dark', hue(m, +el.dataset.seat) === 2));
+  body.className = 'game'; tint(m, g.turn); board.show(g, mine && g.phase === 'move' ? (wild(m) ? g.at[g.turn].flatMap((a, p) => (a < 0 ? [] : [p])) : rules.options(g)) : [], mine);
+  $('#match').hidden = !wild(m); if (wild(m)) { chosen = null; aims(m, mine); board.score(g.score.map((n, s) => ({ n, hot: g.spree[s] >= mercy.HOT }))); }
+  document.querySelectorAll('.names > span').forEach((el) => el.classList.toggle('dark', hue(m, +el.dataset.seat) === 2));
   const roll = mine && g.phase === 'roll'; $('#die').classList.toggle('can', roll); $('#die').disabled = !roll;
   $('#turn').textContent = table.lost ? 'Reconnecting…' : over ? winner(m) : mine || isMe(m, g.turn) ? (solo ? `${name}, ${g.phase === 'roll' ? 'roll the dice' : 'pick a piece'}` : g.phase === 'roll' ? 'Tap the dice' : 'Pick a piece') : `${name}’s turn`;
-  $('#hint').textContent = over ? '' : g.phase === 'roll' && g.sixes && !note.startsWith('Three') ? `${note}, and rolls again`.replace(/^You rolled (.*), and rolls/, 'You rolled $1, and roll') : note || (mine ? 'Six brings a piece out' : '');
+  $('#hint').textContent = over ? '' : wild(m) ? (mine && g.phase === 'move' ? prompt(m) : note) : g.phase === 'roll' && g.sixes && !note.startsWith('Three') ? `${note}, and rolls again`.replace(/^You rolled (.*), and rolls/, 'You rolled $1, and roll') : note || (mine ? 'Six brings a piece out' : '');
   if (!over && rules.mover(g) !== g.turn && g.phase === 'move' && mine) $('#hint').textContent = `Your pieces are home, so you move ${m.seats[rules.mover(g)].name}’s`;
   document.title = `${mine ? 'Your turn · ' : ''}Fair Ludo`;
   const p = $('#proof'), local = !!m.mine; p.hidden = !m.rolls.length; p.classList.toggle('bad', !proof.ok);
   p.innerHTML = !proof.ok ? 'A roll didn’t check out. See why' : local ? `${secs(m.rolls.length)} so far` : `${tick}${secs(m.rolls.length)} checked`; frame(); overDie();
   const c = $('#clock'); c.hidden = true;
-  if (!local && !over && !table.lost && m.left && m.seats[g.turn].on && !m.seats[g.turn].bot) {
+  if (wild(m)) { if (!over && !table.lost && !local && m.seats[g.turn].on && !m.seats[g.turn].bot) fuse(m.got + m.left); } else if (!local && !over && !table.lost && m.left && m.seats[g.turn].on && !m.seats[g.turn].bot) {
     const end = (m.at ??= Date.now() + m.left), step = () => { const left = end - Date.now(); c.hidden = left > 12e3; $('i', c).style.transform = `scaleX(${Math.max(0, left / 12e3)})`; }; step(); clock = setInterval(step, 200);
   }
   earn(m);
   if (over && !m.shown) { m.shown = true; finish(m); }
 }
-const winner = (m) => { const g = m.game, s = g.done[0], mine = mySeats(m); if (!g.rules.teams) return isMe(m, s) ? 'You win' : `${m.seats[s].name} wins`; return mine.length === 1 ? (rules.won(g, mine[0]) ? 'Your team wins' : 'The other team wins') : `${m.seats[s].name} and ${m.seats[(s + 2) % 4].name} win`; };
+const winner = (m) => { if (wild(m)) { const w = mercy.winners(m.game).map((s) => (isMe(m, s) ? 'You' : m.seats[s].name)); return w.length > 1 ? `${w.slice(0, -1).join(', ')} and ${w.at(-1)} share the win` : `${w[0]} ${w[0] === 'You' ? 'win' : 'wins'}`; } const g = m.game, s = g.done[0], mine = mySeats(m); if (!g.rules.teams) return isMe(m, s) ? 'You win' : `${m.seats[s].name} wins`; return mine.length === 1 ? (rules.won(g, mine[0]) ? 'Your team wins' : 'The other team wins') : `${m.seats[s].name} and ${m.seats[(s + 2) % 4].name} win`; };
 function tasks(m) {
   const mine = mySeats(m), el = $('#tasks'); el.hidden = $('#showtasks').hidden = !m.game?.tally || mine.length !== 1; if (el.hidden) return;
   const t = m.game.tally[mine[0]], left = m.game.tasks[mine[0]].filter((k) => t[rules.TASKS[k][1]] < rules.TASKS[k][2]).length; $('#showtasks span').textContent = left ? `${left} to do` : 'All done'; el.innerHTML = `<h3>Your tasks</h3><ul>${m.game.tasks[mine[0]].map((k) => { const [text, key, n, gems] = rules.TASKS[k], got = Math.min(n, t[key]); return `<li class="${got === n ? 'done' : ''}">${got === n ? tick : `<b>${got}/${n}</b>`}<span>${text}</span><small>${GEM}${gems}</small></li>`; }).join('')}</ul>`;
@@ -272,7 +296,7 @@ const faces = () => { $('#faces').innerHTML = Object.keys(REACTIONS).filter((k) 
 
 function home(why = '') {
   delete root.dataset.panel;   table?.close(); table = null; now = null; shape = ''; note = ''; clearInterval(clock); document.title = 'Fair Ludo: play Ludo online with friends, no ads';
-  heaven(); body.className = 'home'; $('#play').hidden = $('#dock').hidden = $('#talk').hidden = $('#tasks').hidden = true; let saved = keep.get('here'); if (saved && !saved.game?.tally) saved = keep.drop('here');
+  heaven(); body.className = 'home'; $('#play').hidden = $('#dock').hidden = $('#talk').hidden = $('#tasks').hidden = true; let saved = keep.get('here'); if (saved && !saved.game?.tally && !wild(saved)) saved = keep.drop('here');
   $('#side').innerHTML = `<div class="brand"><h1>Fair Ludo</h1><p class="sub">Free, no ads, and dice you can check</p></div>${why ? `<p class="error" role="alert">${esc(why)}</p>` : ''}
     <div class="ways"><button type="button" class="main" data-go="new">Play with friends</button><div class="two"><button type="button" data-go="one">On one phone</button><button type="button" data-go="bot">Vs computer</button></div>${saved ? '<button type="button" class="quiet" data-go="back">Carry on with your last game</button>' : ''}</div>
     <form id="enter"><input id="code" aria-label="Room code" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Room code"><button>Join</button></form><p class="error" id="wrong" role="alert" hidden></p>${tiles()}`;
@@ -283,11 +307,13 @@ const modes = (teams) => `<div class="pick" role="group" aria-label="Who against
 const odd = (r) => HOUSE.filter(([k]) => r[k] !== rules.USUAL[k]);
 let houseOpen = false;
 const house = (r, mine) => (mine ? `<details class="house" ${houseOpen ? 'open' : ''}><summary>House rules <small>${odd(r).length ? `${odd(r).length} changed` : 'the usual ones'}</small></summary>${HOUSE.map(([k, n]) => `<button type="button" role="switch" data-rule="${k}" data-on="${!r[k]}" aria-checked="${r[k]}"><span>${n}</span><i></i></button>`).join('')}</details>` : odd(r).length ? `<p class="note"><b>House rules:</b> ${odd(r).map(([k, n]) => (r[k] ? n : { three: 'Three sixes in a row are fine', bonus: 'A capture gives no extra roll', moon: 'No Blood Moon' }[k])).join('. ')}.</p>` : '');
+const kinds = (mode) => `<div class="pick kinds" role="group" aria-label="Which game">${[['classic', 'Classic'], ['mercy', 'No Mercy']].map(([k, n]) => `<button type="button" data-mode="${k}" aria-pressed="${mode === k}">${n}</button>`).join('')}</div>`;
+const MERCY = '<p class="note">Five minutes, and the most kills win. No square is safe, you move forwards or backwards, and you have five seconds a turn.</p>';
 function setup(bot) { // how many play on this phone
-  const s = setup.s ??= { players: 2, pieces: 4, rules: rules.tidy() }; body.className = 'lobby'; frame();
+  const s = setup.s ??= { players: 2, pieces: 4, rules: rules.tidy(), mode: 'classic' }, fierce = s.mode === 'mercy'; body.className = 'lobby'; frame();
   const pick = (key, all) => `<div class="pick" role="group">${all.map(([v, n]) => `<button type="button" data-set="${key}" data-v="${v}" aria-pressed="${s[key] === v}">${n}</button>`).join('')}</div>`;
   $('#side').innerHTML = `<h2>${bot ? 'Play the computer' : 'Play on one phone'}</h2><p class="sub">${bot ? 'Works without internet.' : 'Pass the phone around, or put it in the middle. Works without internet.'}</p>
-    <label>Who against who?</label>${modes(s.rules.teams)}${s.rules.teams ? `<p class="note">${bot ? 'You and a computer against two computers.' : 'Red and yellow against green and blue.'}</p>` : ''}${s.rules.teams ? '' : `<label>${bot ? 'How many computers?' : 'How many of you?'}</label>${pick('players', bot ? [[2, '1'], [3, '2'], [4, '3']] : [[2, '2'], [3, '3'], [4, '4']])}`}<label>How long?</label>${pick('pieces', [[4, 'Full game'], [2, 'Quick, 2 pieces each']])}${house(s.rules, true)}
+    ${kinds(s.mode)}${fierce ? `${MERCY}${bot ? '' : `<label>How many of you?</label>${pick('players', [[2, '2'], [3, '3'], [4, '4']])}`}<p class="note">Computers take the empty seats.</p>` : `<label>Who against who?</label>${modes(s.rules.teams)}${s.rules.teams ? `<p class="note">${bot ? 'You and a computer against two computers.' : 'Red and yellow against green and blue.'}</p>` : ''}${s.rules.teams ? '' : `<label>${bot ? 'How many computers?' : 'How many of you?'}</label>${pick('players', bot ? [[2, '1'], [3, '2'], [4, '3']] : [[2, '2'], [3, '3'], [4, '4']])}`}<label>How long?</label>${pick('pieces', [[4, 'Full game'], [2, 'Quick, 2 pieces each']])}${house(s.rules, true)}`}
     <div class="acts"><button type="button" class="main" data-go="start">Start</button><button type="button" class="quiet" data-go="home">Back</button></div>`; setup.bot = bot;
 }
 const link = () => `${location.origin}/#${table.code}`;
@@ -300,14 +326,14 @@ function lobby(m) {
   body.className = 'lobby'; frame(); const host = m.host, me = m.seats[m.me], can = m.seats.length > 1 && m.seats.every((s) => s.ready || !s.on), boss = m.seats.find((s) => !s.bot && s.on)?.name;
   document.title = 'Fair Ludo';
   if (m.stage === 'deal') { $('#side').innerHTML = '<h2>Making the dice fair…</h2><p class="sub">Every phone is adding its own secret, so nobody can choose the rolls.</p>'; return; }
-  const act = document.activeElement?.dataset, same = act && (act.go ? `[data-go="${act.go}"]` : act.rule ? `[data-rule="${act.rule}"]${act.rule === 'teams' ? `[data-on="${act.on}"]` : ''}` : ''), t = m.rules.teams, bots = m.seats.filter((s) => s.bot).length;
-  const row = (s, i) => `<li data-no="${s.no}"><i class="c${hue(m, i)}"></i><span>${esc(s.name)}${i === m.me ? ' <small>(you)</small>' : s.on ? '' : ' <small>(not here right now)</small>'}</span>${host && i !== m.me && !(t && s.bot) ? `<button type="button" class="quiet" data-out="${i}" aria-label="Remove ${esc(s.name)}">Remove</button>` : ''}</li>`;
+  const act = document.activeElement?.dataset, same = act && (act.go ? `[data-go="${act.go}"]` : act.mode ? `[data-mode="${act.mode}"]` : act.rule ? `[data-rule="${act.rule}"]${act.rule === 'teams' ? `[data-on="${act.on}"]` : ''}` : ''), fierce = wild(m), t = m.rules.teams && !fierce, bots = m.seats.filter((s) => s.bot).length;
+  const row = (s, i) => `<li data-no="${s.no}"><i class="c${hue(m, i)}"></i><span>${esc(s.name)}${i === m.me ? ' <small>(you)</small>' : s.on ? '' : ' <small>(not here right now)</small>'}</span>${host && i !== m.me && !((t || fierce && mercy.HOUSE.fill) && s.bot) ? `<button type="button" class="quiet" data-out="${i}" aria-label="Remove ${esc(s.name)}">Remove</button>` : ''}</li>`;
   $('#side').innerHTML = `<h2>${m.me < 0 ? 'This room is full' : m.seats.length - bots < 2 ? 'Send this to your friends' : 'Who’s playing'}</h2>
     ${m.me < 0 ? '<p class="sub">You can stay and watch.</p>' : `<div class="link"><b aria-label="Room code ${table.code.split('').join(' ')}">${table.code}</b><button type="button" class="${m.seats.length < 2 ? 'main' : ''}" data-go="share">Share link</button></div>`}
-    ${host ? modes(t) : ''}
+    ${host ? kinds(m.mode) : fierce ? '<h3>No Mercy</h3>' : ''}${fierce ? MERCY : host ? modes(t) : ''}
     ${t ? `<ul class="seats teams">${[[0, 2], [1, 3]].map((pair, n) => `<li class="team">Team ${n + 1}</li>${pair.map((i) => row(m.seats[i], i)).join('')}`).join('')}</ul><p class="note">${bots ? 'Friends who join take over from the computers.' : ''}${host ? ' <button type="button" class="text" data-go="mix">Mix the teams</button>' : ''}</p>`
     : `<ul class="seats">${m.seats.map(row).join('')}${m.seats.length < 4 ? `<li class="free"><i></i><span>Free seat</span>${host ? '<button type="button" data-go="addbot">Add computer</button>' : ''}</li>` : ''}</ul>`}
-    ${host ? `<div class="pick" role="group" aria-label="How long">${[[4, 'Full game'], [2, 'Quick, 2 pieces each']].map(([v, n]) => `<button type="button" data-pieces="${v}" aria-pressed="${m.pieces === v}">${n}</button>`).join('')}</div>` : ''}${house(m.rules, host)}
+    ${fierce && bots ? '<p class="note">Friends who join take over from the computers.</p>' : ''}${host && !fierce ? `<div class="pick" role="group" aria-label="How long">${[[4, 'Full game'], [2, 'Quick, 2 pieces each']].map(([v, n]) => `<button type="button" data-pieces="${v}" aria-pressed="${m.pieces === v}">${n}</button>`).join('')}</div>` : ''}${fierce ? '' : house(m.rules, host)}
     <div class="acts">${host ? `<button type="button" class="main" data-go="begin" ${can ? '' : 'disabled'}>${m.seats.length < 2 ? 'Waiting for a friend' : 'Start the game'}</button>` : me ? `<p class="sub">${table.lost ? 'Reconnecting…' : `${esc(boss ?? 'The first player')} starts the game.`}</p>` : ''}<button type="button" class="quiet" data-go="leave">Leave</button></div>`;
   if (same) $(same)?.focus(); if (m.me < 0) $('#talk').hidden = true; log();
 }
@@ -316,10 +342,58 @@ const lost = () => { history.replaceState(null, '', '/'); home('That room doesn�
 // ---------- boxes ----------
 const box = $('#box'), open = (html, acts = '<button type="button" class="main" data-shut>Close</button>') => { box.innerHTML = `${html}<div class="acts">${acts}</div>`; if (!box.open) box.showModal(); box.scrollTop = 0; };
 async function finish(m) {
+  if (wild(m)) return tally(m);
   if (m.game.moon && rules.moon(m.game)) await nap(1500); const g = m.game, t = g.rules.teams, top = t ? g.done.slice(0, 2) : g.done.slice(0, 1), look = (s) => ({ colour: hue(m, s), skin: m.seats[s].wear?.piece, dance: m.seats[s].wear?.dance }); if (now !== m) return; root.dataset.panel = ''; delete root.dataset.panel;
   await nap(600); if (now !== m) return; const lost = !top.some((s) => isMe(m, s)) && g.done.some((s) => isMe(m, s)), sound = lost ? 'price-is-right-fail' : 'anime-wow'; if (!camOn() || document.hidden || !await dancing(top.map(look), winner(m), sound)) { meme(sound); play('clap'); } if (now !== m) return;
   const got = purse.paid[m.fair?.tip ?? m.key]?.n;
   open(`<h2 id="boxtitle">${esc(winner(m))}</h2><ol class="places">${g.done.map((s, i) => `<li><i class="c${hue(m, s)}"></i>${esc(m.seats[s].name)}<small>${t ? (i < 2 ? 'Winner' : '') : ['First', 'Second', 'Third', 'Fourth'][i]}</small></li>`).join('')}</ol>${got ? `<p class="got">${GEM}You earned ${got} gems in this game</p>` : ''}${m.mine ? '' : `<p class="note">${proof.ok ? `This device checked all ${m.rolls.length} rolls. Every one was honest.` : esc(proof.why)}</p>`}`, `${m.me >= 0 ? '<button type="button" class="main" data-again>Play again</button>' : ''}<button type="button" data-dice>See the dice</button><button type="button" class="quiet" data-leave>Leave</button>`);
+}
+// ---------- No Mercy ----------
+// The game clock. The server or this device decides when it's over; this only shows it.
+const watch = { left: 0, at: 0, was: '' }, leftNow = () => Math.max(0, watch.left - Math.max(0, Date.now() - watch.at)), freeze = (ms) => { watch.left = leftNow(); watch.at = Date.now() + ms; };
+const wound = (m) => { if (m.stage === 'play') { watch.left = m.clock ?? m.game.clock; watch.at = m.got; } else watch.left = 0; if (!wound.on) wound.on = setInterval(ticking, 200); };
+const mmss = (ms) => `${Math.floor(Math.ceil(ms / 1000) / 60)}:${String(Math.ceil(ms / 1000) % 60).padStart(2, '0')}`;
+function ticking() {
+  if (!wild(now)) { clearInterval(wound.on); wound.on = 0; return; } const ms = leftNow(), next = [60e3, 40e3, 20e3].find((t) => ms > t), text = mmss(ms), edge = now.stage !== 'play' || !next || ms > 90e3 ? '' : `Edge falls in ${Math.ceil((ms - next) / 1000)}`; if (watch.was === text + edge) return; watch.was = text + edge;
+  $('#match b').textContent = text; $('#match span').textContent = edge; $('#match').classList.toggle('last', ms <= 60e3);
+}
+// The five seconds for this turn.
+function fuse(end) { clearInterval(clock); const c = $('#clock'), step = () => { c.hidden = false; $('i', c).style.transform = `scaleX(${Math.min(1, Math.max(0, (end - Date.now()) / mercy.TURN))})`; }; step(); clock = setInterval(step, 100); }
+let hush; const shout = (text, how = '') => { const el = $('#shout'); clearTimeout(hush); el.className = ''; el.offsetWidth; el.textContent = text; el.className = `on ${how}`; hush = setTimeout(() => { el.className = ''; el.textContent = ''; }, 1300); };
+// Picking a move: tap whoever you can kill, or one of your pieces and then where it goes.
+let chosen = null; const hint = (m) => (mercy.options(m.game).some((o) => o.hits.length) ? 'Tap a red ring to kill' : 'Tap your piece, then a square'), prompt = (m) => (chosen === null ? hint(m) : 'Tap where it goes');
+function aims(m, mine) {
+  const g = m.game; if (!mine || g.phase !== 'move') return board.aim([]); const seen = new Set(), send = (o) => { board.aim([]); board.show(g); table.send({ t: 'move', p: o.p, d: o.d }); };
+  board.aim(mercy.options(g).filter((o) => (chosen === null ? o.hits.length : o.p === chosen)).flatMap((o) => { if (seen.has(o.to)) return []; seen.add(o.to); return [{ s: g.turn, at: o.to, kill: o.hits.length > 0, label: o.hits.length ? `Kill ${o.hits.map(([e]) => m.seats[e].name).join(' and ')}` : `Move ${o.d > 0 ? 'forwards' : 'backwards'} ${g.die}`, go: () => send(o) }]; }));
+}
+function choose(p) { if (now.stage !== 'play' || !myTurn(now) || jobs || now.game.phase !== 'move') return; chosen = chosen === p ? null : p; play('click'); aims(now, true); $('#hint').textContent = prompt(now); }
+const ups = (m, s) => (isMe(m, s) ? 'You' : m.seats[s].name), downs = (m, s) => (isMe(m, s) ? 'you' : m.seats[s].name);
+async function brawl(m) {
+  const { ev } = m, hits = ev.filter((e) => e.is === 'hit'), backs = ev.filter((e) => e.is === 'back'); board.aim([]);
+  for (const e of ev) {
+    if (e.is === 'go') { freeze(mercy.READY); paintQuiet(m); shout('No Mercy', 'big'); play('thunder'); await nap(1500); shout('Go'); await nap(1100); }
+    if (e.is === 'roll') await act(m, e);
+    if (e.is === 'move') await board.run(e.seat, e.p, e.path, mercy.HOP, () => play('step'));
+    if (e.is === 'hit' && e === hits[0]) {
+      play('hit'); meme('vine-boom'); if (hits.some((h) => isMe(m, h.whose))) navigator.vibrate?.(80); const n = hits.at(-1).n, two = hits.some((h) => h.worth > 1); note = `${ups(m, e.seat)} killed ${[...new Set(hits.map((h) => downs(m, h.whose)))].join(' and ')}${two ? ', worth double' : ''}`; $('#hint').textContent = note; if (n > 1) shout(mercy.spree(n), `c${hue(m, e.seat)}`);
+      board.score(m.game.score.map((k, s) => ({ n: k, hot: m.game.spree[s] >= mercy.HOT }))); await Promise.all(hits.map((h) => board.change('slay', h.whose, h.p, -1)));
+    }
+    if (e.is === 'stuck') { note = `${ups(m, e.seat)} can’t move`; $('#hint').textContent = note; await nap(700); }
+    if (e.is === 'crumble') { shout('The edge falls'); play('stone-roll-1', { rate: 0.7, vol: 1 }); await Promise.all([board.fall(e.gone), ...e.fell.map(([s, p]) => board.change('sink', s, p, -1))]); }
+    if (e.is === 'back' && e === backs[0]) await Promise.all(backs.map((b) => board.change('rise', b.seat, b.p, b.at)));
+    if (e.is === 'end') { shout('Time’s up', 'big'); play('bell'); await nap(1300); }
+  }
+}
+const paintQuiet = (m) => { $('#match').hidden = false; $('#turn').textContent = 'Get ready'; $('#hint').textContent = ''; heaven(m); board.score(m.game.score.map((n) => ({ n, hot: false }))); ticking(); };
+// The end: the last kill once more in slow motion, then the winner.
+async function tally(m) {
+  const g = m.game, l = g.last, top = mercy.winners(g), me = mySeats(m), lost = me.length === 1 && !top.includes(me[0]); await nap(300); if (now !== m) return;
+  if (l && camOn() && !document.hidden) {
+    const then = { ...g, at: l.at, gone: l.gone, turn: -1, phase: 'over' }, spot = (s, at, p) => board.spot(hue(m, s), at, p), set = (x) => board.quietly(() => { board.fall(x.gone, true); board.show(x); }); set(then);
+    await killing(ups(m, l.seat), [...new Set(l.hits.map(([s]) => downs(m, s)))].join(' and '), { hero: `${l.seat}.${l.p}`, path: l.path.map((a) => spot(l.seat, a, l.p)), taken: l.hits.map(([s, p]) => ({ key: `${s}.${p}`, home: spot(s, -1, p) })) }, m.seats[l.seat].wear?.cam ?? 'shatter', 0, () => set(g), 'The final kill'); if (now !== m) return; set(g);
+  }
+  const sound = lost ? 'price-is-right-fail' : 'anime-wow', look = (s) => ({ colour: hue(m, s), dance: m.seats[s].wear?.dance }); if (!camOn() || document.hidden || !await dancing(top.map(look), winner(m), sound)) { meme(sound); play('clap'); } if (now !== m) return;
+  open(`<h2 id="boxtitle">${esc(winner(m))}</h2><ol class="places">${g.done.map((s) => `<li><i class="c${hue(m, s)}"></i>${esc(m.seats[s].name)}<small>${g.score[s]} ${g.score[s] === 1 ? 'kill' : 'kills'}${g.best[s] > 1 ? `, best spree ${g.best[s]}` : ''}</small></li>`).join('')}</ol>${m.mine ? '' : `<p class="note">${proof.ok ? `This device checked all ${m.rolls.length} rolls. Every one was honest.` : esc(proof.why)}</p>`}`, `${m.me >= 0 ? '<button type="button" class="main" data-again>Play again</button>' : ''}<button type="button" data-dice>See the dice</button><button type="button" class="quiet" data-leave>Leave</button>`);
 }
 // ---------- the shop ----------
 const KINDS = { cam: 'Kill cam', die: 'Dice', piece: 'Pieces', dance: 'Dances', talk: 'Reactions' };
@@ -361,14 +435,15 @@ function dice() {
   `<button type="button" class="main" data-shut>Close</button>${m.mine ? '' : '<button type="button" data-save>Save the record</button>'}`);
   box.querySelectorAll('[data-h]').forEach((el) => { el.style.height = `${el.dataset.h * 3.2}rem`; });
 }
-const rulesBox = () => open(`<h2 id="boxtitle">How to play</h2><ul><li>Get all your pieces around the board and home before the others.</li><li>Roll a <b>six</b> to bring a piece out. A six also gives you another roll.</li><li>Land on someone else’s piece to send it back to its yard. You get another roll.</li><li>Squares with a <b>star</b>, and the coloured squares where pieces come out, are safe. Nobody can be sent back there.</li><li>You need the exact number to get home. Getting home gives you another roll.</li><li>Three sixes in a row lose the turn.</li><li>If only one move is possible, it’s made for you.</li></ul><h3>The Blood Moon</h3><p>Once a game, at a random time, a red moon rises. You get one turn of warning. Then, for two rounds, pieces on a <b>star</b> can be sent back, every capture gets a kill cam, and gems count double. The coloured starting squares and your last lane stay safe. The dice don’t change.</p><h3>With friends</h3><p>You have 30 seconds for each move. If you run out of time or lose your connection, the computer moves for you until you’re back.</p>${now?.rules && odd(now.rules).length ? `<h3>House rules in this game</h3><ul>${odd(now.rules).map(([k, n]) => `<li>${now.rules[k] ? n : { three: 'Three sixes in a row are fine', bonus: 'A capture gives no extra roll', moon: 'No Blood Moon' }[k]}</li>`).join('')}</ul>${now.rules.gate ? '<p>If all your pieces are waiting in front of the last lane, it opens by itself.</p>' : ''}` : ''}<h3>Teams</h3><p>Partners sit opposite each other and can’t capture each other. When all your pieces are home, your rolls move your partner’s. The first team with all its pieces home wins.</p><h3>Gems</h3><p>Land on a gem to pick it up. Gems only buy looks, so nobody can pay or play their way to better dice.</p>`);
+const mercyBox = () => open(`<h2 id="boxtitle">How to play No Mercy</h2><ul><li>The game lasts five minutes. The most kills win.</li><li>Roll, then move any piece forwards or backwards. Land on someone to kill them.</li><li>Tap a <b>red ring</b> to make that kill. Or tap your piece, then the square it goes to.</li><li>No square is safe, not even your own start.</li><li>Every kill gives another roll. A six doesn’t.</li><li>You have five seconds a turn. After that, a random piece moves for you.</li><li>Dead pieces come back at the start of your next turn.</li></ul><h3>Sprees</h3><p>Kills in a row make a spree: Double Kill, Massacre, No Mercy. It ends with a turn without a kill, or when you lose a piece. Someone on a spree has a glowing name, and killing them counts double.</p><h3>The last minute</h3><p>The outer squares fall, three times. Pieces standing on them die, and come back on the nearest square still there.</p>`);
+const rulesBox = () => wild(now) || (!now && setup.s?.mode === 'mercy' && body.className === 'lobby') ? mercyBox() : open(`<h2 id="boxtitle">How to play</h2><ul><li>Get all your pieces around the board and home before the others.</li><li>Roll a <b>six</b> to bring a piece out. A six also gives you another roll.</li><li>Land on someone else’s piece to send it back to its yard. You get another roll.</li><li>Squares with a <b>star</b>, and the coloured squares where pieces come out, are safe. Nobody can be sent back there.</li><li>You need the exact number to get home. Getting home gives you another roll.</li><li>Three sixes in a row lose the turn.</li><li>If only one move is possible, it’s made for you.</li></ul><h3>The Blood Moon</h3><p>Once a game, at a random time, a red moon rises. You get one turn of warning. Then, for two rounds, pieces on a <b>star</b> can be sent back, every capture gets a kill cam, and gems count double. The coloured starting squares and your last lane stay safe. The dice don’t change.</p><h3>With friends</h3><p>You have 30 seconds for each move. If you run out of time or lose your connection, the computer moves for you until you’re back.</p>${now?.rules && odd(now.rules).length ? `<h3>House rules in this game</h3><ul>${odd(now.rules).map(([k, n]) => `<li>${now.rules[k] ? n : { three: 'Three sixes in a row are fine', bonus: 'A capture gives no extra roll', moon: 'No Blood Moon' }[k]}</li>`).join('')}</ul>${now.rules.gate ? '<p>If all your pieces are waiting in front of the last lane, it opens by itself.</p>' : ''}` : ''}<h3>Teams</h3><p>Partners sit opposite each other and can’t capture each other. When all your pieces are home, your rolls move your partner’s. The first team with all its pieces home wins.</p><h3>Gems</h3><p>Land on a gem to pick it up. Gems only buy looks, so nobody can pay or play their way to better dice.</p>`);
 let bye; const toast = (t) => { $('.toast')?.remove(); const el = document.createElement('div'); el.className = 'toast'; el.role = 'status'; el.textContent = t; body.append(el); clearTimeout(bye); bye = setTimeout(() => el.remove(), 3000); };
 
 // ---------- taps ----------
 const roll = () => { if (now && myTurn(now) && now.game.phase === 'roll' && !jobs) { $('#die').classList.remove('can'); $('#die').disabled = true; table.send({ t: 'roll' }); } };
 const enter = (code) => { history.replaceState(null, '', `/#${code}`); (keep.get('ids') ?? {})[code] ? begin(code) : ask(code); };
 const begin = (code, name) => { table?.close(); now = null; note = ''; heaven(); table = new Online(code, name); body.className = 'lobby'; $('#side').innerHTML = '<h2>Opening the room…</h2>'; };
-const local = (m) => { m.mine.forEach((s) => { m.seats[s].wear = { ...purse.wear }; }); table?.close(); now = null; note = ''; proof = { n: 0, ok: true }; table = new Here(m); };
+const local = (m, go) => { m.mine.forEach((s) => { m.seats[s].wear = { ...purse.wear }; }); table?.close(); now = null; note = ''; proof = { n: 0, ok: true }; table = new Here(m, go); };
 document.addEventListener('submit', async (e) => {
   e.preventDefault(); const f = e.target, err = $('#wrong');
   if (f.id === 'enter') { const c = $('#code').value.trim().toLowerCase().match(/(?:#|^)([a-z2-9]{6})$/)?.[1]; if (c) return enter(c); err.textContent = 'A room code has 6 letters and numbers, like kz4m8q.'; err.hidden = false; return $('#code').focus(); }
@@ -382,7 +457,7 @@ document.addEventListener('submit', async (e) => {
 });
 document.addEventListener('click', async (e) => {
   if (e.target === box) return box.close(); if (e.target.closest('#cam') && !e.target.closest('#skip')) return;
-  const b = e.target.closest('button, a'); if (!b) return; const d = b.dataset; if (!b.matches('#die, .piece, #sound')) play('click');
+  const b = e.target.closest('button, a'); if (!b) return; const d = b.dataset; if (!b.matches('#die, .piece, .aim, #sound')) play('click');
   if (b.id === 'die') roll();
   else if (b.id === 'home') { e.preventDefault(); if (now?.stage === 'play') open('<h2 id="boxtitle">Leave this game?</h2><p>You can come back to it. With friends, the computer plays for you while you’re away.</p>', '<button type="button" class="main" data-shut>Keep playing</button><button type="button" data-leave>Leave</button>'); else leave(); }
   else if (b.id === 'sound') flip.sound();
@@ -403,6 +478,7 @@ document.addEventListener('click', async (e) => {
   else if (d.mute) { const no = +d.mute, s = seatNo(no); if (s !== now?.me) open(`<h2 id="boxtitle">Mute ${esc(chats.find((c) => c.no === no)?.name ?? 'them')}?</h2><p>You won’t see their messages or reactions in this room. They won’t be told.</p>`, `<button type="button" class="main" data-hush="${no}">Mute</button><button type="button" class="quiet" data-shut>Cancel</button>`); }
   else if (d.hush) { muted.add(`${table.code}.${d.hush}`); keep.set('muted', [...muted].slice(-50)); box.close(); log(); }
   else if (d.rule) { const on = d.on === 'true'; if (table) table.send({ t: 'rule', rule: d.rule, on }); else { setup.s.rules[d.rule] = on; if (d.rule === 'teams') setup.s.players = on ? 4 : 2; setup(setup.bot); $(`[data-rule="${d.rule}"]${d.rule === 'teams' ? `[data-on="${on}"]` : ''}`)?.focus(); } }
+  else if (d.mode) { if (table) table.send({ t: 'mode', mode: d.mode }); else { setup.s.mode = d.mode; setup(setup.bot); $(`[data-mode="${d.mode}"]`)?.focus(); } }
   else if (d.go === 'mix') table.send({ t: 'mix' });
   else if ('shut' in d) box.close();
   else if ('dice' in d) dice();
@@ -414,7 +490,7 @@ document.addEventListener('click', async (e) => {
   else if (d.out) table.send({ t: 'out', seat: +d.out });
   else if (d.go === 'new') ask();
   else if (d.go === 'one' || d.go === 'bot') setup(d.go === 'bot');
-  else if (d.go === 'start') local(Here.fresh(setup.s.players, setup.bot ? setup.s.players - 1 : 0, setup.s.pieces, setup.s.rules));
+  else if (d.go === 'start') { const f = setup.s.mode === 'mercy'; local(Here.fresh(f && setup.bot ? 4 : setup.s.players, setup.bot ? (f ? 3 : setup.s.players - 1) : 0, setup.s.pieces, setup.s.rules, setup.s.mode), f); }
   else if (d.go === 'back') { const m = keep.get('here'); if (m) local(m); }
   else if (d.go === 'home') home();
   else if (d.go === 'leave') { table.send({ t: 'leave' }); leave(); }
@@ -426,6 +502,6 @@ const leave = () => { history.replaceState(null, '', '/'); home(); };
 const start = () => { if (box.open) box.close(); const c = location.hash.slice(1).toLowerCase(); if (/^[a-z2-9]{6}$/.test(c)) enter(c); else home(); };
 document.addEventListener('toggle', (e) => { if (e.target.matches?.('.house')) houseOpen = e.target.open; }, true);
 addEventListener('popstate', start); addEventListener('hashchange', start);
-addEventListener('visibilitychange', () => { if (!document.hidden && table?.line && table.line.readyState === 3 && !table.over) table.tries = 0; });
+addEventListener('visibilitychange', () => { table?.sleep?.(document.hidden); if (!document.hidden && table?.line && table.line.readyState === 3 && !table.over) table.tries = 0; });
 setSound(); stash(); faces(); face(6); start(); visit();
 navigator.serviceWorker?.register('/sw.js').catch(() => {});

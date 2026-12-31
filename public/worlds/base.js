@@ -7,6 +7,7 @@ const onBoard = (w) => [(w.x + 7.5) / 15, (w.z + 7.5) / 15];
 export function top({ half, round, deep, soft, yard, yardRound, wobble = 0 }) {
   const p = new Pile(), yards = [], tile = block(half, half, round, deep, soft), big = block(yard, yard, yardRound, deep, soft * 1.3, 6); TRACK.forEach((t, i) => p.add(tile, { at: at3(t, wobble * (((i * 37) % 11) / 11 - 0.5)).toArray(), uv: onBoard })); for (const t of [[2.5, 2.5], [2.5, 11.5], [11.5, 11.5], [11.5, 2.5]]) { const from = p.p.length / 3; p.add(big, { at: at3(t).toArray(), uv: onBoard }); yards.push([from, p.p.length / 3, (t[1] + 0.5) / 15, (t[0] + 0.5) / 15]); }
   const m = 1.5 - soft; p.add(block(m, m, Math.min(round, 0.1), deep, soft), { uv: onBoard }); const g = p.done(), uv = g.attributes.uv, was = uv.array.slice();
+  g.userData.tile = tile.attributes.position.count; // the squares come first, all alike, in the order of the ring and then the last lanes
   // Your colour sits at the bottom left, so the board turns. The four pictures turn back, so they are never upside down.
   g.userData.upright = (n) => { const c = [1, 0, -1, 0][n], s = [0, -1, 0, 1][n]; for (const [a, b, u, v] of yards) for (let i = a; i < b; i++) { const x = was[i * 2] - u, y = was[i * 2 + 1] - v; uv.setXY(i, u + x * c + y * s, v - x * s + y * c); } uv.needsUpdate = true; };
   return g;
