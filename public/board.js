@@ -59,6 +59,7 @@ export class Board {
       svg += `<path class="c${k}" d="M75 75L${tri[0]}L${tri[1]}z"/>`;
     }
     this.el.innerHTML = `<svg viewBox="0 0 150 150" aria-hidden="true">${svg}</svg><div class="gem" hidden>${GEM}</div><div class="names"></div><div class="pieces"></div><div class="aims"></div>`;
+    if (!this.near) this.el.addEventListener('click', this.near = (e) => this.nearest(e), true);
     this.pieces.clear();
     colours.forEach((colour, s) => {
       for (let p = 0; p < count; p++) {
@@ -135,6 +136,11 @@ export class Board {
     if (rows === this.rows) return; this.rows = rows; const all = this.el.querySelectorAll('svg > rect'); for (let i = 0; i < 52; i++) all[i].classList.toggle('gone', row(i) < rows); for (let k = 0; k < 4; k++) for (let i = 1; i < 6; i++) all[51 + k * 6 + i].classList.toggle('gone', i < rows); return this.stage?.fall(rows, now);
   }
   // Squares to tap. all: [{ s, at, kill, label, go }]
+  // On a phone the squares are smaller than a finger, so rings and pieces overlap in No Mercy: the one closest to the finger is meant.
+  nearest(e) {
+    if (!this.loop || !e.detail || !e.target.closest('.aim, .piece.can')) return; let best = null, least = Infinity; for (const b of this.el.querySelectorAll('.aim, .piece.can')) { const r = b.getBoundingClientRect(), d = Math.hypot(r.x + r.width / 2 - e.clientX, r.y + r.height / 2 - e.clientY) + (b.matches('.aim') ? 0 : 0.5); if (d < least) { least = d; best = b; } }
+    if (best && !best.contains(e.target)) { e.stopPropagation(); e.preventDefault(); best.click(); }
+  }
   aim(all) {
     const box = this.el.querySelector('.aims'); if (!all.length && !box.firstChild) return; const list = all.map((a) => ({ ...a, cell: this.spot(this.colours[a.s], a.at, 0) }));
     box.replaceChildren(...list.map((a) => { const b = document.createElement('button'), [r, c] = a.cell; b.type = 'button'; b.className = a.kill ? 'aim kill' : 'aim'; b.dataset.at = a.cell; b.ariaLabel = a.label; b.style.left = `${(c + 0.5) / 15 * 100}%`; b.style.top = `${(r + 0.5) / 15 * 100}%`; b.addEventListener('click', a.go); return b; })); if (this.deep) this.place(); this.stage?.aim(list);
