@@ -69,12 +69,14 @@ Open http://localhost:8792. Run the tests with `npm test`. To put your own copy 
 | File | What it does |
 | --- | --- |
 | `public/game.js` | The rules, shared by the server and the page |
+| `public/mercy.js` | The rules of No Mercy, the five-minute mode with four players |
 | `public/fair.js` | The dice, and checking them |
 | `src/worker.js` | The rooms |
 | `public/board.js` | The board and the pieces |
 | `public/worlds/` | The three worlds, and where their materials come from |
 | `public/stage.js`, `public/pieces.js`, `public/kit.js` | Drawing a world, its pieces and the dice in 3D |
 | `public/cam.js` | The kill cam and the victory dance |
+| `public/blade.js`, `public/gore.js` | The katana cam of No Mercy, and its cartoon blood |
 | `public/audio.js` | Music and sounds |
 | `scripts/art/` | The code that drew the boards and buttons |
 | `public/shop.js` | What gems can buy |
