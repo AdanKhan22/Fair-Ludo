@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import * as rules from '../public/game.js';
+import * as mercy from '../public/mercy.js';
 import { dress, REACTIONS, surprise } from '../public/shop.js';
 import { chain, die, first, hex, LINKS, mix, print, rand } from '../public/fair.js';
 
@@ -72,7 +73,7 @@ export class Room extends DurableObject {
     this.queue = Promise.resolve(); // one thing at a time
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     ctx.blockConcurrencyWhile(async () => { const r = this.r = await ctx.storage.get('room') ?? null;
-      if (r) { r.rules = rules.tidy(r.rules); r.seats.forEach((s) => { s.no ??= this.no(); }); if (r.game && !r.game.tally) this.again(); } // a room from before version 1.1
+      if (r) { r.rules = rules.tidy(r.rules); r.seats.forEach((s) => { s.no ??= this.no(); }); r.mode ??= 'classic'; if (r.game && !r.game.tally && r.game.mode !== 'mercy') this.again(); } // a room from before version 1.1
     });
   }
 
@@ -80,7 +81,7 @@ export class Room extends DurableObject {
   make() {
     return this.one(async () => {
       if (this.r) return false;
-      this.r = { stage: 'lobby', seats: [], pieces: 4, tag: 0, rules: rules.tidy(), chat: [] };
+      this.r = { stage: 'lobby', seats: [], pieces: 4, tag: 0, mode: 'classic', rules: rules.tidy(), chat: [] };
       await this.save(); await this.ctx.storage.setAlarm(Date.now() + DAY);
       return true;
     });
@@ -88,12 +89,15 @@ export class Room extends DurableObject {
   no() { return this.r.last = (this.r.last ?? 0) + 1; }
   again() {
     const r = this.r; r.stage = 'lobby'; r.tag++;
-    for (const k of ['game', 'rolls', 'by', 'tip', 'link', 'seed', 'due', 'mixed']) delete r[k];
+    for (const k of ['game', 'rolls', 'by', 'tip', 'link', 'seed', 'due', 'mixed', 'since', 'free', 'from', 'spent']) delete r[k];
     for (const s of r.seats) { delete s.print; delete s.secret; }
   }
   robot() { const used = this.r.seats.map((s) => s.name), name = ['Computer', 'Computer 2', 'Computer 3', 'Computer 4'].find((n) => !used.includes(n)); return { id: hex(rand(16)), no: this.no(), bot: true, name, wear: surprise() }; }
-  // Teams always have four seats. A friend who joins takes over from a computer.
-  fill() { while (this.r.rules.teams && this.r.seats.length < 4) this.r.seats.push(this.robot()); }
+  // Teams and No Mercy always have four seats. A friend who joins takes over from a computer.
+  get four() { return this.r.mode === 'mercy' ? mercy.HOUSE.fill : this.r.rules.teams; }
+  // No Mercy is played against the clock: how much of it has gone since the last move, not counting the katana cam.
+  used() { const r = this.r; return r.since ? Math.max(0, Date.now() - r.since - (r.free ?? 0)) : 0; }
+  fill() { while (this.four && this.r.seats.length < 4) this.r.seats.push(this.robot()); }
   save() { return this.ctx.storage.put('room', this.r); }
 
   async fetch(req) {
@@ -116,7 +120,7 @@ export class Room extends DurableObject {
     this.r.seats.forEach((s) => { s.on = !!s.bot || on.has(s.id); });
     const host = this.host();
     const said = {
-      t: 'room', stage: r.stage, pieces: r.pieces, rules: r.rules, seats: r.seats.map((s) => ({ no: s.no, wear: s.wear ?? dress(), name: s.name, bot: !!s.bot, on: s.on, ready: !!s.bot || !!s.print })),
+      t: 'room', stage: r.stage, mode: r.mode, ...(r.stage === 'play' && r.mode === 'mercy' && { clock: Math.max(0, r.game.clock - this.used()) }), pieces: r.pieces, rules: r.rules, seats: r.seats.map((s) => ({ no: s.no, wear: s.wear ?? dress(), name: s.name, bot: !!s.bot, on: s.on, ready: !!s.bot || !!s.print })),
       game: r.game, rolls: r.rolls, by: r.by, ev, left: r.due ? Math.max(0, r.due - Date.now()) : null, tag: r.tag,
       ...(r.tip && { fair: { tip: r.tip, link: r.link, prints: r.seats.map((s) => s.print ?? ''), secrets: r.stage === 'deal' ? null : r.seats.map((s) => s.secret ?? '') } }),
     };
@@ -160,9 +164,10 @@ export class Room extends DurableObject {
       else if (m.t === 'leave') { r.seats.splice(i, 1); if (r.seats.some((s) => !s.bot)) this.fillAt(i); }
       else if (!host) return;
       else if (m.t === 'bot' && r.seats.length < 4) r.seats.push(this.robot());
-      else if (m.t === 'out' && r.seats[m.seat] && m.seat !== i && !(r.rules.teams && r.seats[m.seat].bot)) { r.seats.splice(m.seat, 1); this.fillAt(m.seat); }
+      else if (m.t === 'out' && r.seats[m.seat] && m.seat !== i && !(this.four && r.seats[m.seat].bot)) { r.seats.splice(m.seat, 1); this.fillAt(m.seat); }
       else if (m.t === 'rule' && Object.hasOwn(rules.USUAL, m.rule) && typeof m.on === 'boolean') { r.rules[m.rule] = m.on; this.fill(); }
-      else if (m.t === 'mix' && r.rules.teams) r.seats.splice(1, 3, ...[2, 3, 1].map((k) => r.seats[k])); // three ways to pair four people
+      else if (m.t === 'mode' && ['classic', 'mercy'].includes(m.mode)) { r.mode = m.mode; this.fill(); }
+      else if (m.t === 'mix' && r.mode !== 'mercy' && r.rules.teams) r.seats.splice(1, 3, ...[2, 3, 1].map((k) => r.seats[k])); // three ways to pair four people
       else if (m.t === 'pieces' && [2, 4].includes(m.pieces)) r.pieces = m.pieces;
       else if (m.t === 'start' && r.seats.length > 1 && r.seats.every((s) => s.bot || s.print || !s.on)) return this.deal();
       else return;
@@ -171,6 +176,7 @@ export class Room extends DurableObject {
       me.secret = m.secret;
       if (r.seats.every((s) => s.bot || !s.on || s.secret)) return this.begin();
     } else if (r.stage === 'play' && g.turn === i && m.t === 'roll' && g.phase === 'roll') return this.act();
+    else if (r.stage === 'play' && r.mode === 'mercy') { if (g.turn === i && m.t === 'move' && g.phase === 'move' && mercy.options(g).some((o) => o.p === m.p && o.d === m.d)) return this.act(m); return; }
     else if (r.stage === 'play' && g.turn === i && m.t === 'move' && g.phase === 'move' && rules.options(g).includes(m.p)) return this.act(m.p);
     else if (r.stage === 'over' && m.t === 'again') {
       this.again();
@@ -178,7 +184,7 @@ export class Room extends DurableObject {
     await this.save(); this.tell([]);
   }
 
-  fillAt(i) { if (this.r.rules.teams && this.r.seats.length < 4) this.r.seats.splice(i, 0, this.robot()); }
+  fillAt(i) { if (this.four && this.r.seats.length < 4) this.r.seats.splice(i, 0, this.robot()); }
   async talk(ws, me, m) {
     const now = Date.now(), all = this.said ??= new Map(), mine = (all.get(me.no) ?? []).filter((t) => now - t < 8000);
     if (mine.length >= 8) return ws.send('{"t":"slow"}');
@@ -204,22 +210,23 @@ export class Room extends DurableObject {
   async begin() {
     const r = this.r;
     r.mixed = await mix(r.seats.map((s) => s.secret ?? ''));
+    if (r.mode === 'mercy') { r.game = mercy.start(r.seats.length, first(r.mixed, r.seats.length)); r.stage = 'play'; const ev = [{ is: 'go' }]; await this.plan(ev); return this.tell(ev); }
     r.game = rules.start(r.seats.length, r.pieces, first(r.mixed, r.seats.length), r.rules, parseInt(r.mixed.slice(8, 16), 16)); r.stage = 'play';
     await this.plan([]); this.tell([]);
   }
   async act(p) {
-    const r = this.r, g = r.game;
-    let ev;
+    const r = this.r, g = r.game, wild = r.mode === 'mercy', kit = wild ? mercy : rules, s = r.seats[g.turn];
+    let ev = wild ? mercy.spend(g, this.used()) : [];
     if (g.phase === 'roll') {
       const n = r.rolls.length + 1;
       this.links ??= await chain(r.seed);
       const v = await die(this.links[n], r.mixed, n);
       r.link = this.links[n]; r.rolls += v; r.by += g.turn;
-      ev = rules.roll(g, v);
+      ev = kit.roll(g, v); r.spent = Math.max(0, Date.now() - (r.from ?? 0));
       if (n === LINKS && g.phase !== 'over') { g.phase = 'over'; g.done.push(...g.at.map((_, s) => s).filter((s) => !g.done.includes(s))); }
-    } else ev = rules.move(g, p ?? rules.pick(g));
-    ev.push(...rules.drop(g, new DataView(rand(4).buffer).getUint32(0) / 2 ** 32)); // looks only, so it needs no proof
-    ev.push(...rules.sky(g, new DataView(rand(4).buffer).getUint32(0) / 2 ** 32));
+    } else if (wild && g.phase === 'move') { const o = p ?? (s.bot || !s.on ? mercy.pick(g) : mercy.guess(g)); ev = mercy.move(g, o.p, o.d); }
+    else if (!wild) ev = rules.move(g, p ?? rules.pick(g));
+    if (!wild) ev.push(...rules.drop(g, new DataView(rand(4).buffer).getUint32(0) / 2 ** 32), ...rules.sky(g, new DataView(rand(4).buffer).getUint32(0) / 2 ** 32)); // looks only, so it needs no proof
     if (g.phase === 'over') r.stage = 'over';
     await this.plan(ev); this.tell(ev);
   }
@@ -227,12 +234,20 @@ export class Room extends DurableObject {
   async plan(ev) {
     const r = this.r, someone = this.sockets().some((w) => r.seats.some((s) => s.id === w.deserializeAttachment().id));
     if (r.stage === 'play' && someone) {
-      const s = r.seats[r.game.turn], show = rules.time(ev ?? []);
-      if (ev || !r.due) r.due = Date.now() + show + (s.bot ? 500 : !s.on || s.missed > 1 ? 2500 : MOVE);
+      const s = r.seats[r.game.turn], show = r.mode === 'mercy' ? 0 : rules.time(ev ?? []);
+      if (r.mode === 'mercy') this.hurry(ev);
+      else if (ev || !r.due) r.due = Date.now() + show + (s.bot ? 500 : !s.on || s.missed > 1 ? 2500 : MOVE);
       else if (!s.bot && !s.on) r.due = Math.min(r.due, Date.now() + 8000);
       await this.ctx.storage.setAlarm(r.due);
-    } else if (r.stage !== 'deal') { r.due = null; await this.ctx.storage.setAlarm(Date.now() + DAY); }
+    } else if (r.stage !== 'deal') { if (r.since && r.stage === 'play') { r.game.clock = Math.max(1, r.game.clock - this.used()); r.since = r.free = 0; } r.due = null; await this.ctx.storage.setAlarm(Date.now() + DAY); }
     await this.save();
+  }
+  // No Mercy: five seconds a turn, and never past the end of the game. With nobody here, the clock stands still.
+  hurry(ev) {
+    const r = this.r, g = r.game, s = r.seats[g.turn], now = Date.now(), away = !s.on || s.missed > 3;
+    if (!ev && r.due) { if (!s.bot && !s.on) r.due = Math.min(r.due, now + 2000); return; }
+    const think = s.bot ? (g.phase === 'roll' ? 350 : 650) : away ? 900 : g.phase === 'roll' ? mercy.TURN : Math.max(mercy.PICK, mercy.TURN - (r.spent ?? 0));
+    r.since = now; r.free = mercy.still(ev ?? []); r.from = now + mercy.time(ev ?? []); r.due = Math.min(r.from + think, now + r.free + g.clock);
   }
   alarm() {
     return this.one(async () => {
