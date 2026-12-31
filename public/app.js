@@ -5,6 +5,7 @@ import { check, die as work, hex, mix, plain, print, rand } from './fair.js';
 import { open as dial } from './line.js';
 import { ITEMS, REACTIONS, WORN, dress, surprise } from './shop.js';
 import { FACE as FACES, SOUNDS, play as playMeme } from './memes.js';
+import { splash } from './gore.js';
 import { audio, desk, duck, facts as heard, moonlight, play, tuneIn, wake, world } from './audio.js';
 
 const $ = (s, el = document) => el.querySelector(s), body = document.body;
@@ -37,7 +38,7 @@ async function visit(name = place) { // only the world you pick is downloaded
   if (flat()) return; delete root.dataset.ready;
   try {
     if (!stage) { const { Stage } = await import('./stage.js'); stage = new Stage($('#world'), { calm: () => calm.matches }); window.ludo = { facts: () => stage.facts() }; board.attach(stage); }
-    const [ok] = await Promise.all([stage.enter(name), nap(260)]); if (!ok) return; const first = !stage.shown; stage.shown = true; look(); frame(); board.place(); root.dataset.ready = ''; setTimeout(save, 2500);
+    const [ok] = await Promise.all([stage.enter(name), nap(260)]); if (!ok) return; const first = !stage.shown; stage.shown = true; if (wild(now)) stage.arm(); look(); frame(); board.place(); root.dataset.ready = ''; setTimeout(save, 2500);
     if (first && now) busy = busy.then(() => { if (now?.game) { shape = ''; return show({ ...now, ev: [] }); } }).catch(console.error);
   } catch (e) { console.warn('No 3D here:', e.message); can3d = false; stage = null; board.stage = null; look(); if (now) { shape = ''; show({ ...now, ev: [] }); } else home(); }
 }
@@ -65,13 +66,13 @@ function earn(m) { // works from the whole game, so nothing is lost or paid twic
 // ---------- the kill cam: the camera leaves its seat and flies down to the board ----------
 let showing; const calm = matchMedia('(prefers-reduced-motion: reduce)'), camOn = () => keep.get('cam') ?? !calm.matches;
 const LINES = { shatter: ['shattered', ''], melt: ['melted', ''], sink: ['sank', ''], sand: ['turned', ' to sand'], weightless: ['took', ' apart'] };
-async function film(make, words, { cover = () => {}, bang = () => {}, sounds = {} } = {}) {
+async function film(make, words, { cover = () => {}, bang = () => {}, sounds = {}, kind = '' } = {}) {
   if (!stage?.shown || showing) return false; const stop = new AbortController(), el = $('#cam'), say = $('#camsay'); showing = stop; let track = null, ok = true; say.textContent = ''; say.className = '';
   try {
-    root.dataset.filming = ''; el.showModal(); el.addEventListener('close', () => stop.abort(), { once: true }); duck(true);
-    await stage.film(make(), { stop: stop.signal, cue: (k) => { if (memes() && audio.ctx) track ??= aside(); if (sounds[k] && track) meme(sounds[k], track); if (k === 'hit') bang(); else if (k === 'step') play('step'); }, say: (n) => { if (words[n]) say.textContent = words[n]; say.className = words[n] ? 'on' : ''; } }); cover();
+    root.dataset.filming = kind; el.showModal(); el.addEventListener('close', () => stop.abort(), { once: true }); duck(true);
+    await stage.film(make(), { stop: stop.signal, cue: (k) => { if (memes() && audio.ctx) track ??= aside(); if (sounds[k] && track) meme(sounds[k], track); if (k === 'hit') bang(); else if (k === 'step') play('step'); else if (k === 'splash') splash($('#gore'), Date.now() % 997).catch(() => {}); }, say: (n) => { if (words[n]) say.textContent = words[n]; say.className = words[n] ? 'on' : ''; } }); cover();
   } catch (e) { console.warn('The kill cam stopped:', e.message); ok = false; }
-  if (track && stop.signal.aborted) track.gain.linearRampToValueAtTime(0, audio.ctx.currentTime + 0.12); // skipped, so the sound goes too
+  splash.now = null; $('#gore').width = 1; if (track && stop.signal.aborted) track.gain.linearRampToValueAtTime(0, audio.ctx.currentTime + 0.12); // skipped, so the sound goes too
   duck(false); delete root.dataset.filming; if (el.open) el.close(); showing = null; return ok;
 }
 const BANG = { shatter: () => { play('smash'); play('stone-hit', { vol: 0.7 }); }, sand: () => play('stone-roll-1', { vol: 0.8 }), weightless: () => play('smash', { rate: 0.7, vol: 0.6 }) };
@@ -194,7 +195,7 @@ async function show(m) {
   if (!table || (m.mine ? !(table instanceof Here) : table instanceof Here)) return;
   const was = now; now = m;
   if (m.stage === 'lobby' || m.stage === 'deal') { shape = ''; proof = { n: 0, ok: true }; return paint(m); }
-  if (wild(m)) wound(m);
+  if (wild(m)) { wound(m); if (stage?.shown) stage.arm(); }
   const names = m.seats.map((s) => s.name), skins = m.seats.map((x) => (wild(m) ? 'plain' : x.wear?.piece)), s = JSON.stringify([m.mode, m.me, names, skins, m.pieces, !!m.mine, m.rules]);
   if (s !== shape) { shape = s; board.setup(colours(m), m.mine ? 0 : m.me, m.pieces, names.map((n, i) => (partner(m, i) ? `${n} (partner)` : n)), skins, wild(m)); board.show(was?.game?.at.length === m.game.at.length && m.ev.length ? was.game : m.game); }
   if (table.verify) await table.verify(m);
@@ -368,13 +369,16 @@ function aims(m, mine) {
 }
 function choose(p) { if (now.stage !== 'play' || !myTurn(now) || jobs || now.game.phase !== 'move') return; chosen = chosen === p ? null : p; play('click'); aims(now, true); $('#hint').textContent = prompt(now); }
 const ups = (m, s) => (isMe(m, s) ? 'You' : m.seats[s].name), downs = (m, s) => (isMe(m, s) ? 'you' : m.seats[s].name);
+// The fourth kill in a row.
+const bloody = () => keep.get('blood') ?? true, cutting = (m, e, hits, cover, first = '') => { const spot = (s, at, p) => board.spot(hue(m, s), at, p); return film(() => stage.katana({ hero: `${e.seat}.${e.p}`, path: e.path.map((a) => spot(e.seat, a, e.p)), taken: hits.map((h) => ({ key: `${h.whose}.${h.p}` })), blood: bloody() }), [first || 'No Mercy', ''], { cover, kind: 'cut', bang: () => { play('stone-hit', { vol: 0.5 }); } }); };
 async function brawl(m) {
-  const { ev } = m, hits = ev.filter((e) => e.is === 'hit'), backs = ev.filter((e) => e.is === 'back'); board.aim([]);
+  const { ev } = m, hits = ev.filter((e) => e.is === 'hit'), backs = ev.filter((e) => e.is === 'back'), cut = hits.find((e) => e.cut); let filmed = false; board.aim([]);
   for (const e of ev) {
     if (e.is === 'go') { freeze(mercy.READY); paintQuiet(m); shout('No Mercy', 'big'); play('thunder'); await nap(1500); shout('Go'); await nap(1100); }
     if (e.is === 'roll') await act(m, e);
+    if (e.is === 'move' && cut) { freeze(mercy.CUT); note = `${ups(m, cut.seat)} killed ${[...new Set(hits.map((h) => downs(m, h.whose)))].join(' and ')}`; const cover = () => board.quietly(() => { board.put(e.seat, e.p, e.to); hits.forEach((h) => board.put(h.whose, h.p, -1)); }); if (camOn() && !box.open) filmed = await cutting(m, e, hits, cover); if (filmed) { cover(); board.score(m.game.score.map((k, s) => ({ n: k, hot: m.game.spree[s] >= mercy.HOT }))); $('#hint').textContent = note; } if (table.thaw) { table.thaw(); watch.at = Math.min(watch.at, Date.now()); } if (filmed) continue; }
     if (e.is === 'move') await board.run(e.seat, e.p, e.path, mercy.HOP, () => play('step'));
-    if (e.is === 'hit' && e === hits[0]) {
+    if (e.is === 'hit' && e === hits[0] && !filmed) {
       play('hit'); meme('vine-boom'); if (hits.some((h) => isMe(m, h.whose))) navigator.vibrate?.(80); const n = hits.at(-1).n, two = hits.some((h) => h.worth > 1); note = `${ups(m, e.seat)} killed ${[...new Set(hits.map((h) => downs(m, h.whose)))].join(' and ')}${two ? ', worth double' : ''}`; $('#hint').textContent = note; if (n > 1) shout(mercy.spree(n), `c${hue(m, e.seat)}`);
       board.score(m.game.score.map((k, s) => ({ n: k, hot: m.game.spree[s] >= mercy.HOT }))); await Promise.all(hits.map((h) => board.change('slay', h.whose, h.p, -1)));
     }
@@ -390,7 +394,7 @@ async function tally(m) {
   const g = m.game, l = g.last, top = mercy.winners(g), me = mySeats(m), lost = me.length === 1 && !top.includes(me[0]); await nap(300); if (now !== m) return;
   if (l && camOn() && !document.hidden) {
     const then = { ...g, at: l.at, gone: l.gone, turn: -1, phase: 'over' }, spot = (s, at, p) => board.spot(hue(m, s), at, p), set = (x) => board.quietly(() => { board.fall(x.gone, true); board.show(x); }); set(then);
-    await killing(ups(m, l.seat), [...new Set(l.hits.map(([s]) => downs(m, s)))].join(' and '), { hero: `${l.seat}.${l.p}`, path: l.path.map((a) => spot(l.seat, a, l.p)), taken: l.hits.map(([s, p]) => ({ key: `${s}.${p}`, home: spot(s, -1, p) })) }, m.seats[l.seat].wear?.cam ?? 'shatter', 0, () => set(g), 'The final kill'); if (now !== m) return; set(g);
+    if (l.n === 4) await cutting(m, l, l.hits.map(([whose, p]) => ({ whose, p })), () => set(g), 'The final kill'); else await killing(ups(m, l.seat), [...new Set(l.hits.map(([s]) => downs(m, s)))].join(' and '), { hero: `${l.seat}.${l.p}`, path: l.path.map((a) => spot(l.seat, a, l.p)), taken: l.hits.map(([s, p]) => ({ key: `${s}.${p}`, home: spot(s, -1, p) })) }, m.seats[l.seat].wear?.cam ?? 'shatter', 0, () => set(g), 'The final kill'); if (now !== m) return; set(g);
   }
   const sound = lost ? 'price-is-right-fail' : 'anime-wow', look = (s) => ({ colour: hue(m, s), dance: m.seats[s].wear?.dance }); if (!camOn() || document.hidden || !await dancing(top.map(look), winner(m), sound)) { meme(sound); play('clap'); } if (now !== m) return;
   open(`<h2 id="boxtitle">${esc(winner(m))}</h2><ol class="places">${g.done.map((s) => `<li><i class="c${hue(m, s)}"></i>${esc(m.seats[s].name)}<small>${g.score[s]} ${g.score[s] === 1 ? 'kill' : 'kills'}${g.best[s] > 1 ? `, best spree ${g.best[s]}` : ''}</small></li>`).join('')}</ol>${m.mine ? '' : `<p class="note">${proof.ok ? `This device checked all ${m.rolls.length} rolls. Every one was honest.` : esc(proof.why)}</p>`}`, `${m.me >= 0 ? '<button type="button" class="main" data-again>Play again</button>' : ''}<button type="button" data-dice>See the dice</button><button type="button" class="quiet" data-leave>Leave</button>`);
@@ -408,8 +412,8 @@ function shop(kind = shop.kind ?? 'cam', say = '') {
 }
 // ---------- settings ----------
 const CREDIT = [['truck', 'Jalandhar'], ['lava', 'Drums of the Deep'], ['island', 'Island Meet and Greet'], ['moon', 'Five Armies']].map(([, n]) => `<li>“${n}” Kevin MacLeod (incompetech.com). Licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">Creative Commons: By Attribution 4.0</a>. Shortened.</li>`).join('');
-const settings = () => { const row = (k, on, n, more = '') => `<button type="button" class="switch" role="switch" data-switch="${k}" aria-checked="${on}"><span>${n}${more && `<small>${more}</small>`}</span><i></i></button>`; open(`<h2 id="boxtitle">Settings</h2>${tiles()}<div class="switches">${row('sound', audio.on, 'All sound')}${row('music', audio.music, 'Music')}${row('memes', keep.get('memes') ?? true, 'Meme sounds')}${row('cam', camOn(), 'Kill cam')}${strong() ? row('deep', !flat(), '3D board', 'Turn it off to save battery') : ''}</div><details><summary>Credits</summary><ul>${CREDIT}<li>Recordings from bigsoundbank.com and photographed materials from polyhaven.com, both free for everyone (CC0).</li></ul></details>`); };
-const flip = { sound() { audio.on = !audio.on; keep.set('sound', audio.on); setSound(); tuneIn(); play('click'); }, music() { audio.music = !audio.music; keep.set('music', audio.music); tuneIn(); }, memes() { keep.set('memes', !(keep.get('memes') ?? true)); }, cam() { keep.set('cam', !camOn()); }, deep() { keep.set('flat', !flat()); location.reload(); } };
+const settings = () => { const row = (k, on, n, more = '') => `<button type="button" class="switch" role="switch" data-switch="${k}" aria-checked="${on}"><span>${n}${more && `<small>${more}</small>`}</span><i></i></button>`; open(`<h2 id="boxtitle">Settings</h2>${tiles()}<div class="switches">${row('sound', audio.on, 'All sound')}${row('music', audio.music, 'Music')}${row('memes', keep.get('memes') ?? true, 'Meme sounds')}${row('cam', camOn(), 'Kill cam')}${row('blood', bloody(), 'Blood', 'Only in No Mercy')}${strong() ? row('deep', !flat(), '3D board', 'Turn it off to save battery') : ''}</div><details><summary>Credits</summary><ul>${CREDIT}<li>Recordings from bigsoundbank.com and photographed materials from polyhaven.com, both free for everyone (CC0).</li></ul></details>`); };
+const flip = { sound() { audio.on = !audio.on; keep.set('sound', audio.on); setSound(); tuneIn(); play('click'); }, music() { audio.music = !audio.music; keep.set('music', audio.music); tuneIn(); }, memes() { keep.set('memes', !(keep.get('memes') ?? true)); }, cam() { keep.set('cam', !camOn()); }, blood() { keep.set('blood', !bloody()); }, deep() { keep.set('flat', !flat()); location.reload(); } };
 const codeOf = () => `LUDO-${btoa(JSON.stringify([purse.gems, purse.own, purse.wear])).replace(/=+$/, '')}`;
 function restore(text) {
   try {

@@ -5,6 +5,7 @@ import { Crew } from './pieces.js';
 import { V, at3, chance, clamp, cube, ease, mixed, part, Pile, ring, sky, turnedOn, wipe } from './kit.js';
 import { kill, party, rehearse } from './cam.js';
 import { row } from './mercy.js';
+import { arm, katana } from './blade.js';
 
 const UP = V(0, 1, 0), P = V(), Q = new T.Quaternion(), E = new T.Euler(0, 0, 0, 'YXZ'), nap = (ms) => new Promise((r) => setTimeout(r, ms));
 const SIDES = { 1: [0, 1, 0], 6: [0, -1, 0], 2: [0, 0, 1], 5: [0, 0, -1], 3: [1, 0, 0], 4: [-1, 0, 0] }, DOTS = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, 1], [-1, 1], [1, -1]], 5: [[-1, -1], [1, 1], [-1, 1], [1, -1], [0, 0]], 6: [[-1, -1], [-1, 0], [-1, 1], [1, -1], [1, 0], [1, 1]] };
@@ -89,6 +90,9 @@ export class Stage {
     const go = Array.from({ length: 72 }, (_, i) => [i, i < 52 ? row(i) : 1 + Math.floor((i - 52) / 4)]).filter(([, r]) => r < rows && r >= old), sinkTo = (x) => { for (const [i] of go) { const d = 1.2 * part(x, (i * 7 % 12) / 24, 0.5 + (i * 7 % 12) / 24) ** 2; for (let k = i * u.tile; k < (i + 1) * u.tile; k++) P.array[k * 3 + 1] = was[k * 3 + 1] - d; } P.needsUpdate = true; };
     if (now) { sinkTo(1); return this.shade(); } return this.run(1000, sinkTo);
   }
+  // Gets the katana ready while the game begins, so the shot starts without a wait.
+  async arm() { if (!this.world || this.armed?.scene === this.scene) return; const a = this.armed = arm(this); a.all.visible = true; try { await this.gl.compileAsync(a.all, this.eye, this.scene); } finally { a.all.visible = false; } }
+  katana(o) { this.settle(); if (this.armed?.scene !== this.scene) this.armed = arm(this); return katana(this, { ...o, path: o.path.map((c) => at3(c, this.world.floor)) }); }
   // Rings on the squares a piece can go to: gold for an empty one, red for a kill.
   aim(all) {
     if (!this.world) return; if (!this.aims || this.aims.parent !== this.scene) { this.aims = new T.InstancedMesh(new Pile().add(ring(0.42, 0.055, 0, 32)).add(ring(0.2, 0.035, 0, 24)).done(), new T.MeshBasicMaterial(), 16); this.aims.frustumCulled = false; this.scene.add(this.aims); }
